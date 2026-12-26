@@ -1,0 +1,304 @@
+---
+import Tile from '../Tile.astro';
+
+const talks = [
+	{ title: 'Language Models’ Cognition, Identity and Alignment', at: [['SITCON 2026', 'https://sitcon.org/2026/agenda/023219/']] },
+	{ title: '0.09x LLMs: Representing LLMs in 1.58 Bits', at: [['MOPCON 2025', 'https://mopcon.org/2025/agenda/#day2-13:15-R1'], ['COSCUP 2025', 'https://coscup.org/2025/sessions/AEQY3Z']] },
+	{ title: 'LLMs on the Chessboard', at: [['COSCUP 2024', 'https://coscup.org/2024/zh-TW/session/93XRJG']] },
+	{ title: 'Beyond Words: The Power and Flaws of LLMs', at: [['SITCON 2024', 'https://sitcon.org/2024/agenda/ecfb2c/']] },
+];
+---
+
+<Tile id="talks" title="Talks" wide class="talks">
+	<canvas aria-hidden="true"></canvas>
+	<button type="button" class="talk-next" aria-label="Next talk"></button>
+	<ul>
+		{talks.map(({ title, at }) => (
+			<li>
+				<p>{title.split(' ').map((word, i) => <Fragment>{i > 0 && ' '}<span style={`--w:${i}`}>{word}</span></Fragment>)}</p>
+				<div>{at.map(([name, href]) => <a href={href} target="_blank" rel="noopener">{name}</a>)}</div>
+			</li>
+		))}
+	</ul>
+	<div class="talk-deck" role="group" aria-label="Choose a talk">
+		{talks.map(({ title }) => <button type="button" class="talk-pick" aria-label={title}><i></i></button>)}
+		<button type="button" class="talk-hold" aria-label="Pause the slides">
+			<svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path class="bars" d="M4 3h3v10H4zM9 3h3v10H9z" /><path class="play" d="M5 2.500v11l8.500-5.500z" /></svg>
+		</button>
+	</div>
+</Tile>
+
+<style is:global>
+	.talks { container-type: inline-size; background: #a9b8ff; }
+	.talks canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+	.talks .talk-next { position: absolute; inset: 0; }
+	.talks:not(.playing) :is(.talk-deck, .talk-next) { display: none; }
+
+	/* Without scripts every talk is listed at once */
+	.talks ul { position: absolute; z-index: 1; left: 0; bottom: 0; top: 44px; padding: 0 18px 14px; display: flex; flex-direction: column; justify-content: space-between; font-size: 14px; line-height: 1.25; }
+	.talks li p { font-weight: 550; text-wrap: balance; }
+	.talks li a { margin-right: 12px; text-decoration: underline; text-underline-offset: 3px; }
+
+	.talks .talk-next:focus-visible { outline-offset: -4px; border-radius: var(--radius); }
+	.talks.playing ul { display: grid; align-items: end; top: auto; bottom: 54px; width: 72%; padding: 0 0 0 18px; pointer-events: none; }
+	.talks.playing li { grid-area: 1 / 1; visibility: hidden; opacity: 0; transition: opacity 0.16s, visibility 0s 0.16s; }
+	.talks.playing li.on { visibility: visible; opacity: 1; transition: none; }
+	.talks.playing li p { font-size: clamp(29px, 6cqw, 46px); font-weight: 600; line-height: 1.04; letter-spacing: -0.04em; }
+	.talks.playing li span { display: inline-block; }
+	.talks.playing li.on span, .talks.playing li.on a { animation: talk-in 0.7s calc(0.14s + var(--w, 6) * 0.045s) both var(--settle); }
+	@keyframes talk-in { from { opacity: 0; translate: 0 0.7em; rotate: 3deg; } }
+	.talks.playing li div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 13px; }
+	.talks.playing li.on a { pointer-events: auto; }
+	.talks.playing li a { margin: 0; padding: 5px 11px 6px; border-radius: 99px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 500; line-height: 1.2; text-decoration: none; transition: background 0.2s, color 0.2s; }
+	.talks.playing li a:hover { background: #fff; color: var(--ink); }
+
+	.talks.playing .talk-deck { position: absolute; z-index: 1; left: 14px; bottom: 10px; display: flex; align-items: center; }
+	.talks .talk-pick { padding: 13px 4px; }
+	.talks .talk-pick i { display: block; width: 14px; height: 5px; border-radius: 5px; overflow: hidden; background: rgb(31 22 18 / 0.28); transition: width 0.6s var(--settle), background 0.2s; }
+	.talks .talk-pick:hover i { background: rgb(31 22 18 / 0.55); }
+	.talks .talk-pick[aria-current] i { width: 42px; }
+	.talks .talk-pick i::after { content: ''; display: block; height: 100%; border-radius: 5px; background: var(--ink); transform: translateX(-101%); }
+	.talks .talk-pick[aria-current] i::after { transform: translateX(calc((var(--p, 1) - 1) * 100%)); }
+	.talks .talk-hold { padding: 7px 8px; }
+	.talks .talk-hold svg { width: 16px; }
+	.talks .talk-hold .play, .talks.held .talk-hold .bars { display: none; }
+	.talks.held .talk-hold .play { display: inline; }
+	@media (prefers-reduced-motion: reduce) { .talks .talk-hold { display: none; } }
+
+	@media (max-width: 640px) {
+		.talks.playing ul { width: 94%; }
+	}
+</style>
+
+<script>
+	import { block, CYCLE, RESTORE, SQUEEZE } from '../../scripts/llama-block';
+	import { clamp, fit, lerp, loop, reduced, smooth } from '../../scripts/motion';
+
+	type Cell = { c: number; r: number; x: number; y: number; n: number };
+	type Mark = [w: number, h: number, turn: number, accent: number];
+	type Slide = { ground: number[]; mark: number[]; accent: number[]; draw: (cell: Cell, t: number) => Mark };
+
+	const tile = document.querySelector<HTMLElement>('.talks')!;
+	const canvas = tile.querySelector('canvas')!;
+	const list = tile.querySelector('ul')!;
+	const talks = [...list.children] as HTMLElement[];
+	const picks = [...tile.querySelectorAll<HTMLElement>('.talk-pick')];
+	const hold = tile.querySelector<HTMLElement>('.talk-hold')!;
+	const skip = tile.querySelector<HTMLElement>('.talk-next')!;
+
+	const horse = new Path2D('M13 29.500c-.2-5.500 5.300-7.300 5.900-11.600-1.700 1.700-3.600 2.400-5.600 3.700-1 .9-2.800.6-3.700-.6-.7-1-.6-2.300.1-3.300 2.200-2.800 3.500-5.300 5.300-8.300L15.500 5l4 2.300C26.600 8 29.800 15 28 29.500zM9.500 35.500h21v-2.200c0-1.800-1.600-2.800-3.400-2.800H12.900c-1.800 0-3.400 1-3.400 2.800z');
+	// Knight tours: around the open right side of a wide tile, and across the open top of a narrow one
+	const around = [[12, 2], [14, 3], [16, 2], [18, 3], [20, 4], [19, 6], [17, 7], [15, 6], [16, 4], [14, 5], [15, 3], [13, 4]];
+	const across = [[4, 2], [6, 3], [8, 2], [10, 3], [12, 2], [11, 4], [9, 3], [7, 4], [5, 3], [6, 1]];
+	const HOP = 0.95; // seconds per knight move
+	const STILL = 4.7; // seconds into a slide that make a good still
+	const focus = { x: 0, y: 0, tx: 0, ty: 0, pointer: false };
+	let size = 30, cells: Cell[] = [], hops = around, W = 0, H = 0;
+	const model = block(), stand = { x: 0, y: 0, s: 1 }; // The squeezed model, and where it stands
+
+	// One grid of marks, four talks. Mark sizes are in cells.
+	const slides: Slide[] = [
+		{ // Needles that lose their bearings, then find them again
+			ground: [169, 184, 255], mark: [58, 74, 214], accent: [255, 255, 255],
+			draw: ({ x, y, n }, t) => {
+				const stray = smooth(Math.sin(t * 0.8 - x / 190 + 2.4) * 1.6 - 0.35) * (focus.pointer ? 0 : 1);
+				return [0.74, 0.15, Math.atan2(focus.y - y, focus.x - x) + stray * (n - 0.5) * 5, n > 0.9 ? 1 : 0];
+			},
+		},
+		{ // Weights shrinking to 0.09x their area as the model among them is squeezed
+			ground: [197, 222, 234], mark: [128, 178, 206], accent: [240, 86, 62],
+			draw: ({ x, y, n }, t) => {
+				const far = Math.hypot(x - stand.x, y - stand.y), at = t % CYCLE;
+				const small = smooth((at - SQUEEZE - 0.24 - far / 700) / 0.3) * (1 - smooth((at - RESTORE - far / 900) / 0.5));
+				const side = lerp(0.94, 0.3, small) * smooth((far - 105 * stand.s) / (70 * stand.s));
+				return [side, side, small * Math.PI / 2, n > 0.93 ? 1 : 0];
+			},
+		},
+		{ // A board with a knight on it
+			ground: [150, 206, 160], mark: [58, 138, 84], accent: [255, 250, 225],
+			draw: ({ c, r }, t) => {
+				const dark = (c + r) % 2, at = Math.floor(t / HOP);
+				let lit = 0;
+				for (let k = 0; k < 4; k++) {
+					const [hc, hr] = hops[(((at - k) % hops.length) + hops.length) % hops.length];
+					if (hc === c && hr === r) lit = Math.max(lit, k ? 1 - (k + (t / HOP) % 1) / 4 : smooth(((t / HOP) % 1) * 3));
+				}
+				const side = Math.max(dark, lit);
+				return [side, side, 0, dark ? lit : +(lit > 0)];
+			},
+		},
+		{ // Lines of words being written, a few of them wrong
+			ground: [255, 155, 128], mark: [200, 58, 30], accent: [255, 244, 230],
+			draw: ({ c, r, n }, t) => {
+				const written = smooth(((t % 9) * 16 - c - r * 9) * 0.6 + 0.5) * (1 - smooth(((t % 9) - 8.2) * 2));
+				const wrong = n > 0.86 ? written : 0;
+				return [lerp(0.12, 0.5 + n * 0.42, written), lerp(0.12, 0.3, written), wrong * Math.sin(t * 5 + n * 90) * 0.3, wrong];
+			},
+		},
+	];
+
+	const ctx = fit(canvas, (w, h) => {
+		W = w; H = h;
+		size = clamp(w / 22, 25, 32);
+		cells = [];
+		hops = w < 480 ? across : around;
+		Object.assign(stand, w < 480 ? { x: w * 0.66, y: h * 0.34, s: h / 560 } : { x: w * 0.75, y: h * 0.52, s: h / 317 });
+		for (let r = 0; r * size < h; r++) for (let c = 0; c * size < w; c++) {
+			const seed = Math.sin(c * 127.1 + r * 311.7) * 43758.5453;
+			cells.push({ c, r, x: (c + 0.5) * size, y: (r + 0.5) * size, n: seed - Math.floor(seed) });
+		}
+		if (reduced) draw();
+	});
+
+	// Each change starts a wave where it was asked for. Everything behind its front belongs to the next talk.
+	let waves = [{ to: 0, age: STILL, x: 0, y: 0 }];
+	let current = 0, played = 0, held = false, hover = false, top = 0;
+	const mix = (a: number[], b: number[], t: number) => a.map((v, i) => lerp(v, b[i], t));
+	const rgb = (c: number[], a = 1) => `rgb(${c.map(Math.round).join(' ')} / ${a})`;
+
+	function draw() {
+		const wide = list.offsetWidth, far = Math.hypot(W, H) + 120;
+		const radii = waves.map(({ age, x, y }) => (Math.hypot(Math.max(x, W - x), Math.max(y, H - y)) + 120) * (1 - (1 - clamp(age / 1.25)) ** 2));
+		const done = radii.findLastIndex((r, i) => r >= Math.hypot(Math.max(waves[i].x, W - waves[i].x), Math.max(waves[i].y, H - waves[i].y)) + 119);
+		if (done > 0) { waves.splice(0, done); radii.splice(0, done); }
+
+		ctx.fillStyle = rgb(slides[waves[0].to].ground);
+		ctx.fillRect(0, 0, W, H);
+		for (let i = 1; i < waves.length; i++) {
+			ctx.beginPath();
+			ctx.arc(waves[i].x, waves[i].y, radii[i], 0, 7);
+			ctx.fillStyle = rgb(slides[waves[i].to].ground);
+			ctx.fill();
+		}
+
+		for (const cell of cells) {
+			let slide = slides[waves[0].to];
+			let mark = slide.draw(cell, waves[0].age), color = mix(slide.mark, slide.accent, mark[3]), kick = 0, ax = 0, ay = 0;
+			for (let i = 1; i < waves.length; i++) {
+				const dx = cell.x - waves[i].x, dy = cell.y - waves[i].y, dist = Math.hypot(dx, dy) || 1;
+				const p = smooth((radii[i] - dist) / 110);
+				if (!p) continue;
+				slide = slides[waves[i].to];
+				const next = slide.draw(cell, waves[i].age);
+				mark = mark.map((v, k) => lerp(v, next[k], p)) as Mark;
+				color = mix(color, mix(slide.mark, slide.accent, next[3]), p);
+				kick = Math.sin(p * Math.PI);
+				ax = dx / dist * kick * 9;
+				ay = dy / dist * kick * 9;
+			}
+			// Quiet behind the words, full strength everywhere else
+			const text = smooth((cell.y - top + 34) / 44) * (1 - smooth((cell.x - wide * 0.94) / 70));
+			const controls = smooth((cell.y - H + 70) / 40) * (1 - smooth((cell.x - 150) / 40));
+			const label = smooth((86 - cell.y) / 22) * smooth((132 - cell.x) / 30);
+			const w = mark[0] * size * (1 + kick * 0.25), h = mark[1] * size * (1 + kick * 0.25);
+			if (w < 0.5) continue;
+			ctx.save();
+			ctx.translate(cell.x + ax, cell.y + ay);
+			ctx.rotate(mark[2]);
+			ctx.globalAlpha = (1 - Math.max(text, controls) * 0.88) * (1 - label);
+			ctx.fillStyle = rgb(color);
+			ctx.beginPath();
+			ctx.roundRect(-w / 2, -h / 2, w, h, Math.min(w, h) * (w > size * 0.97 ? 0 : 0.22));
+			ctx.fill();
+			ctx.restore();
+		}
+
+		// How much of a talk has arrived at a point
+		const shown = (talk: number, x: number, y: number) =>
+			waves.reduce((v, { to }, i) => lerp(v, +(to === talk), i ? smooth((radii[i] - Math.hypot(x - waves[i].x, y - waves[i].y)) / 110) : 1), 0);
+		const there = shown(1, stand.x, stand.y);
+		if (there > 0.01) {
+			ctx.save();
+			ctx.globalAlpha = smooth(there * 2);
+			model.draw(ctx, stand.x - 24 * stand.s, stand.y + 42 * stand.s, stand.s * lerp(0.6, 1, there), W - 14, H - 43);
+			ctx.restore();
+		}
+
+		const game = waves.findLast(({ to }) => to === 2);
+		if (game) {
+			const at = Math.floor(game.age / HOP), p = smooth(((game.age / HOP) % 1) * 2.4);
+			const [a, b] = [hops[(at + hops.length - 1) % hops.length], hops[at % hops.length]];
+			const x = (lerp(a[0], b[0], p) + 0.5) * size, y = (lerp(a[1], b[1], p) + 0.5) * size;
+			const s = size * 1.12 * shown(2, x, y) / 40;
+			ctx.save();
+			ctx.translate(x, y - Math.sin(p * Math.PI) * size * 0.55);
+			ctx.scale(s, s);
+			ctx.translate(-20, -20);
+			ctx.fillStyle = '#1f1612';
+			ctx.fill(horse);
+			ctx.restore();
+		}
+
+		for (let i = 1; i < waves.length; i++) {
+			ctx.beginPath();
+			ctx.arc(waves[i].x, waves[i].y, radii[i], 0, 7);
+			ctx.lineWidth = 5 * (1 - radii[i] / far) + 1;
+			ctx.strokeStyle = rgb([255, 255, 255], (1 - radii[i] / far) * 0.9);
+			ctx.stroke();
+		}
+	}
+
+	function settle(k: number) {
+		top = lerp(top, list.offsetTop + talks[current].offsetTop, k);
+	}
+
+	function show(next: number, x?: number, y?: number) {
+		current = next;
+		played = 0;
+		if (next === 1) model.reset();
+		talks.forEach((el, i) => el.classList.toggle('on', i === current));
+		picks.forEach((el, i) => i === current ? el.setAttribute('aria-current', 'true') : el.removeAttribute('aria-current'));
+		if (reduced) {
+			waves = [{ to: current, age: STILL, x: 0, y: 0 }];
+			settle(1);
+			if (W) draw();
+			return;
+		}
+		const box = tile.getBoundingClientRect(), pill = picks[current].getBoundingClientRect();
+		waves.push({ to: current, age: 0, x: (x ?? pill.left + pill.width / 2) - box.left, y: (y ?? pill.top + pill.height / 2) - box.top });
+	}
+	function pause(on: boolean) {
+		held = on;
+		tile.classList.toggle('held', on);
+		hold.setAttribute('aria-label', on ? 'Play the slides' : 'Pause the slides');
+		list.setAttribute('aria-live', on ? 'polite' : 'off');
+	}
+
+	tile.classList.add('playing');
+	talks[0].classList.add('on');
+	picks[0].setAttribute('aria-current', 'true');
+	settle(1);
+	if (reduced) pause(true);
+
+	// Choosing a talk by hand stops the deck from moving on by itself
+	picks.forEach((el, i) => el.addEventListener('click', () => { pause(true); if (i !== current) show(i); }));
+	skip.addEventListener('click', (e) => { pause(true); show((current + 1) % talks.length, ...(e.detail ? [e.clientX, e.clientY] : [])); });
+	addEventListener('talk', (e) => { pause(true); if ((e as CustomEvent).detail !== current) show((e as CustomEvent).detail); });
+	hold.addEventListener('click', () => pause(!held));
+	tile.addEventListener('pointerenter', (e) => { hover = e.pointerType === 'mouse'; });
+	tile.addEventListener('pointerleave', () => { hover = focus.pointer = false; });
+	tile.addEventListener('pointermove', (e) => {
+		if (e.pointerType !== 'mouse') return;
+		const box = tile.getBoundingClientRect();
+		focus.pointer = true;
+		focus.tx = e.clientX - box.left;
+		focus.ty = e.clientY - box.top;
+	});
+
+	loop(tile, (dt, t) => {
+		if (!reduced && !held && !hover && !tile.querySelector(':focus-visible') && (played += dt / 7) >= 1) show((current + 1) % talks.length);
+		picks[current].style.setProperty('--p', String(held ? 1 : played));
+		for (const wave of waves) wave.age += dt;
+		const squeeze = waves.findLast(({ to }) => to === 1);
+		if (squeeze && !reduced) model.step(dt, squeeze.age);
+		if (!focus.pointer) {
+			focus.tx = W * (0.68 + Math.sin(t * 0.5) * 0.24);
+			focus.ty = H * (0.3 + Math.cos(t * 0.7) * 0.25);
+		}
+		const k = 1 - Math.exp(-dt * 6);
+		focus.x = lerp(focus.x, focus.tx, k);
+		focus.y = lerp(focus.y, focus.ty, k);
+		settle(reduced ? 1 : k);
+		if (W) draw();
+	});
+</script>

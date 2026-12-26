@@ -12,6 +12,13 @@
     "astro": "astro"
   },
   "dependencies": {
-    "astro": "^7.5.2"
+    "@astrojs/cloudflare": "^15.0.0",
+    "@fontsource-variable/geist": "^5.3.1",
+    "astro": "^7.5.2",
+    "chess.js": "^1.4.0",
+    "ical.js": "^2.2.1"
+  },
+  "devDependencies": {
+    "cf": "^1.4.0"
   }
 }

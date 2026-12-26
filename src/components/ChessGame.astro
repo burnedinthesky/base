@@ -1,0 +1,154 @@
+---
+import { Image } from 'astro:assets';
+import board from '../assets/home/board.jpg';
+import { levels } from '../scripts/chess-engine';
+import { drawing } from '../scripts/chess-pieces';
+---
+
+<dialog class="game" aria-label="Chess against Stockfish">
+	<div class="game-table">
+		<div class="game-board">
+			<Image src={board} alt="" width={1000} loading="lazy" />
+			<div class="ranks" aria-hidden="true">{Array.from({ length: 8 }, () => <span />)}</div>
+			<div class="files" aria-hidden="true">{Array.from({ length: 8 }, () => <span />)}</div>
+			<div class="tide" role="img"></div>
+			<div class="field">
+				<div class="slots" role="group" aria-label="Chessboard. Arrow keys move between squares, Enter picks up and puts down.">{Array.from({ length: 64 }, () => <button type="button" />)}</div>
+				<div class="men" aria-hidden="true"></div>
+				<div class="promo" role="group" aria-label="Promote the pawn" hidden></div>
+			</div>
+		</div>
+
+		<div class="game-side">
+			<div class="word">
+				<p class="status"></p>
+				<p class="sub"><span></span> <button type="button" class="retry" hidden>Try again</button></p>
+			</div>
+			<ol class="moves" aria-label="Moves" tabindex="0"></ol>
+			<fieldset class="pick">
+				<legend>Strength</legend>
+				{levels.map(({ name }, i) => <label><input type="radio" name="level" value={i} checked={i === 1} /><span>{name}</span></label>)}
+			</fieldset>
+			<div class="row">
+				<fieldset class="pick colour">
+					<legend>You play</legend>
+					{[['w', 'White', 'white'], ['b', 'Black', 'black']].map(([value, name, cls], i) => (
+						<label><input type="radio" name="side" value={value} checked={i === 0} aria-label={name} /><span><svg class={cls} viewBox="0 0 40 40" aria-hidden="true" set:html={drawing('k')} /></span></label>
+					))}
+				</fieldset>
+				<button type="button" class="plain undo">Undo</button>
+				<button type="button" class="plain new">New game</button>
+			</div>
+		</div>
+	</div>
+	<button type="button" class="shut" aria-label="Close the game">
+		<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" /></svg>
+	</button>
+	<p class="live" aria-live="polite"></p>
+</dialog>
+
+<style is:global>
+	html:has(.game[open]) { overflow: hidden; scrollbar-gutter: stable; }
+	.game { position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: #e8d5b7; color: #38200f; overscroll-behavior: contain; -webkit-tap-highlight-color: transparent; }
+	.game::backdrop { background: none; }
+
+	/* Everything else stays inside the dialog, so these names can't touch the rest of the page */
+	.game {
+		.game-table { --board: min(100dvw - 24px, 100dvh - 338px, 680px); display: grid; grid-template-columns: var(--board); align-content: center; justify-content: center; gap: 18px; height: 100%; padding: 12px; }
+
+		/* The board */
+		.game-board { position: relative; order: 1; width: var(--board); aspect-ratio: 1; border-radius: 4px; box-shadow: 0 40px 60px -24px rgb(56 32 15 / 0.6), 0 6px 14px rgb(56 32 15 / 0.28); container-type: inline-size; }
+		.game-board > img { width: 100%; height: 100%; border-radius: 4px; background-size: cover; }
+		.field, .slots, .men { position: absolute; inset: 0; }
+		.field { inset: 7.3% 7.5% 7.5% 7.3%; user-select: none; -webkit-user-select: none; touch-action: none; }
+		.slots { display: grid; grid: repeat(8, 1fr) / repeat(8, 1fr); }
+		.slots button { position: relative; min-width: 0; cursor: default; touch-action: none; }
+		.slots button::before, .slots button::after { content: ''; position: absolute; inset: 0; transition: opacity 0.2s, background-color 0.2s, scale 0.3s var(--settle); }
+		.slots button::before { background: var(--amber); opacity: 0; }
+		.slots .last::before { opacity: 0.42; }
+		.slots .picked::before { opacity: 0.72; }
+		.slots .checked::before { background: radial-gradient(#ff3b22 25%, rgb(255 75 51 / 0.55) 60%, transparent 80%); opacity: 1; }
+		.slots button::after { opacity: 0; scale: 0.4; inset: 34%; border-radius: 50%; background: #ffc25c; box-shadow: 0 0 0 1px rgb(56 32 15 / 0.35), 0 1px 3px rgb(56 32 15 / 0.4); }
+		.slots .go-to::after { opacity: 0.95; scale: 1; }
+		.slots .take::after { inset: 5%; background: none; border: 0.9cqw solid #ffc25c; box-shadow: none; opacity: 1; scale: 1; }
+		.slots :is(.mine, .go-to, .take) { cursor: grab; }
+		.slots :is(.go-to, .take) { cursor: pointer; }
+		.slots :is(.go-to, .take):hover::after, .slots :is(.go-to, .take).over::after { scale: 1.25; }
+		.slots .take:hover::after, .slots .take.over::after { scale: 1.04; }
+		.slots button:focus-visible { z-index: 1; outline: 3px solid var(--cerulean); outline-offset: -3px; box-shadow: inset 0 0 0 5px #fff; }
+		.men { pointer-events: none; isolation: isolate; }
+		.men svg { position: absolute; width: 12.5%; height: 12.5%; padding: 0.5%; overflow: visible; filter: drop-shadow(0 0.5cqw 0.4cqw rgb(30 15 5 / 0.45)); transform-origin: 50% 66%; transition: translate 0.42s cubic-bezier(0.3, 0.8, 0.25, 1), scale 0.25s var(--settle), rotate 0.7s 0.35s cubic-bezier(0.5, 0, 0.6, 1.4), opacity 0.25s 0.12s; }
+		svg { stroke-linejoin: round; }
+		.white { fill: #fffaf0; stroke: #4b2c17; stroke-width: 1.6; color: #4b2c17; }
+		.black { fill: #2a1710; stroke: #f3dfbf; stroke-width: 1.2; color: #f3dfbf; }
+		.men .gone { opacity: 0; scale: 0.85; }
+		.men .fallen { rotate: 84deg; }
+		.men .held { transition: scale 0.25s var(--settle); scale: 1.18; filter: drop-shadow(0 1.6cqw 1.1cqw rgb(30 15 5 / 0.45)); }
+		.men .held.touch { scale: 1.75; transform-origin: 50% 100%; }
+		.men.still svg { transition: none; }
+		.men.travel svg { transition: translate 0.8s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.4s; }
+
+		/* Set into the walnut: coordinates, and a strip that fills with White's chances */
+		.ranks, .files { position: absolute; display: grid; place-items: center; font-size: max(9px, 1.75cqw); font-weight: 500; line-height: 1; color: #e0c39a; opacity: 0.75; }
+		.ranks { inset: 7.3% auto 7.5% 0; width: 5.8%; grid-auto-rows: 1fr; }
+		.files { inset: auto 7.5% 0 7.3%; height: 5.8%; grid-auto-flow: column; grid-auto-columns: 1fr; }
+		.tide { position: absolute; inset: 7.3% 2.1% 7.5% auto; width: 1.5%; border-radius: 9px; overflow: hidden; background: #22120b; box-shadow: 0 0 0 1px rgb(224 195 154 / 0.35); }
+		.tide::before { content: ''; position: absolute; inset: 0; background: #f7e9cf; transform: scaleY(var(--white, 0.5)); transform-origin: bottom; transition: transform 0.9s var(--settle); }
+		&.flipped .tide::before { transform-origin: top; }
+
+		/* Choosing a promotion */
+		.promo { position: absolute; z-index: 2; left: calc(var(--x) * 12.5%); top: 0; width: 12.5%; border-radius: 1cqw; background: #fffaf0; box-shadow: 0 0 0 100vmax rgb(56 32 15 / 0.32), 0 1.5cqw 4cqw rgb(30 15 5 / 0.5); animation: chess-unroll 0.35s var(--settle); }
+		.promo.low { top: auto; bottom: 0; }
+		.promo button { display: block; width: 100%; aspect-ratio: 1; padding: 5%; border-radius: 1cqw; transition: background 0.2s; }
+		.promo button:hover { background: #ffd58c; }
+		.promo svg { display: block; width: 100%; }
+		.game-board:has(.promo:not([hidden])) { overflow: hidden; }
+
+		/* Beside it */
+		.game-side { display: contents; }
+		.word { order: 0; min-width: 0; padding-right: 48px; }
+		.status { font-size: 24px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.2; text-wrap: balance; }
+		&.thinking .status::after { content: '…'; animation: chess-ponder 1.4s infinite; }
+		.sub { margin-top: 3px; color: #7b5b3e; font-variant-numeric: tabular-nums; }
+		.retry { color: #38200f; font-weight: 550; text-decoration: underline; text-underline-offset: 0.2em; }
+		.moves { order: 2; display: flex; gap: 4px 10px; height: 22px; margin: 0; padding: 0; overflow: auto hidden; scrollbar-width: none; list-style: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+		.moves [data-n]::before { content: attr(data-n) '. '; color: #8d6c4d; }
+		.moves li:last-child { font-weight: 600; }
+		.moves:empty::before { content: 'No moves yet'; color: #7b5b3e; }
+		.pick { order: 3; display: flex; gap: 5px; min-width: 0; margin: 0; padding: 5px; border: 0; border-radius: 14px; background: rgb(56 32 15 / 0.1); }
+		.pick legend, .live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+		.pick label { position: relative; flex: 1; cursor: pointer; }
+		.pick input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+		.pick span { display: grid; place-items: center; height: 38px; padding: 0 4px; border-radius: 9px; font-weight: 500; transition: background 0.2s, box-shadow 0.2s; }
+		.pick input:checked + span { background: #fffaf0; box-shadow: 0 2px 6px -1px rgb(56 32 15 / 0.3); }
+		.pick label:hover input:not(:checked) + span { background: rgb(255 250 240 / 0.4); }
+		.pick input:focus-visible + span { outline: 3px solid var(--cerulean); outline-offset: 1px; }
+		.pick svg { width: 28px; }
+		.row { order: 4; display: flex; gap: 8px; }
+		.row > * { flex: 1; order: 0; }
+		.plain { height: 44px; border-radius: 12px; background: rgb(56 32 15 / 0.1); font-weight: 550; white-space: nowrap; transition: background 0.2s, color 0.2s, opacity 0.2s, scale 0.3s var(--settle); }
+		.plain:hover:not(:disabled) { background: rgb(56 32 15 / 0.18); }
+		.plain:active:not(:disabled) { scale: 0.97; }
+		.plain:disabled { opacity: 0.4; cursor: default; }
+		&.over .new { background: #38200f; color: #fffaf0; }
+		&.over .new:hover { background: #55331c; }
+		.shut { position: absolute; top: 14px; right: 14px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: rgb(56 32 15 / 0.1); transition: background 0.2s; }
+		.shut:hover { background: rgb(56 32 15 / 0.2); }
+		.shut svg { width: 20px; }
+
+		@media (min-aspect-ratio: 11/10) {
+			.game-table { --board: min(100dvh - 56px, 100dvw - 372px, 900px); grid-template-columns: var(--board) minmax(230px, 280px); align-items: center; gap: clamp(20px, 4vw, 56px); }
+			.game-side { order: 1; display: flex; flex-direction: column; gap: 14px; max-height: var(--board); overflow: auto; padding: 4px; }
+			.game-board { order: 0; }
+			.word { padding-right: 0; }
+			.status { font-size: 30px; min-height: 2.4em; display: flex; align-items: flex-end; }
+			.moves { display: grid; grid-template-columns: 1fr 1fr; align-content: start; flex: 0 1 190px; min-height: 48px; height: 190px; padding: 12px 14px; border-radius: 12px; background: rgb(255 250 240 / 0.45); overflow: hidden auto; }
+			.moves:empty::before { grid-column: span 2; }
+			.row { flex-wrap: wrap; }
+			.colour { flex: 1 0 100%; }
+		}
+	}
+
+	@keyframes chess-unroll { from { clip-path: inset(0 0 80%); } to { clip-path: inset(0); } }
+	@keyframes chess-ponder { 50% { opacity: 0.15; } }
+</style>

@@ -1,0 +1,86 @@
+---
+import type { ImageMetadata } from 'astro';
+import { Image } from 'astro:assets';
+import Tile from '../Tile.astro';
+
+const art = import.meta.glob<{ default: ImageMetadata }>('../../assets/home/picks/*.jpg', { eager: true });
+type Look = 'record' | 'screen' | 'book' | 'page';
+interface Pick { title: string; from: string; href: string; look: Look; art?: string; ink?: string }
+
+// Three show per day, walking down this list, so neighbours should differ
+const picks: Pick[] = [
+	{ title: 'Wait for It', from: 'Song from Hamilton', href: 'https://www.youtube.com/watch?v=vZH8TyHUzRQ', look: 'record', art: 'wait' },
+	{ title: 'The Persona Selection Model', from: 'Article by Anthropic', href: 'https://www.anthropic.com/research/persona-selection-model', look: 'page', art: 'persona' },
+	{ title: 'Goodnight Developers', from: 'Film that opens WWDC 2019', href: 'https://developer.apple.com/videos/play/wwdc2019/101/', look: 'screen', art: 'goodnight' },
+	{ title: 'Scythe', from: 'Novel by Neal Shusterman', href: 'https://www.storyman.com/arc-of-a-scythe-series/scythe', look: 'book', art: 'scythe' },
+	{ title: 'If It’s True', from: 'Song from Hadestown', href: 'https://www.youtube.com/watch?v=3ptcEt-_Ym4', look: 'record', art: 'true' },
+	{ title: 'Morale', from: 'Essay by J Bostock', href: 'https://www.lesswrong.com/posts/53ZAzbdzGJHGeE5rs/morale', look: 'page', art: 'morale' },
+	{ title: 'Google: The AI Company', from: 'Podcast, Acquired', href: 'https://www.acquired.fm/episodes/google-the-ai-company', look: 'screen', art: 'acquired' },
+	{ title: '善良是', from: 'Song by someshiit 山姆', href: 'https://www.youtube.com/watch?v=wmxCotXmn7M', look: 'record', art: 'kindness' },
+	{ title: 'Notes on Roadtrips', from: 'Values, The Browser Company', href: 'https://www.thebrowser.company/values', look: 'page', ink: '#3139fb' },
+	{ title: 'Human Error', from: 'House, season 3 finale', href: 'https://www.tvmaze.com/episodes/9100/house-3x24-human-error', look: 'screen', art: 'house' },
+	{ title: 'Stars', from: 'Song from Les Misérables', href: 'https://www.youtube.com/watch?v=EmJmdIW1530', look: 'record', art: 'stars' },
+	{ title: 'Banning Said Achmiz', from: 'Essay on moderation, LessWrong', href: 'https://www.lesswrong.com/posts/98sCTsGJZ77WgQ6nE/banning-said-achmiz-and-broader-thoughts-on-moderation', look: 'page', ink: '#5f9b65' },
+	{ title: 'Jacob Collier improvises with an orchestra', from: 'Live in San Francisco', href: 'https://youtu.be/BFul90BFjGc', look: 'screen', art: 'collier' },
+];
+---
+
+<Tile id="picks" title="Might interest you" wide class="picks">
+	<ul>
+		{picks.map(({ title, from, href, look, art: name, ink }, i) => (
+			<li hidden={i > 2}>
+				<a href={href} target="_blank" rel="noopener">
+					<span class={`thing ${look}`} aria-hidden="true">
+						{look === 'record' && <i />}
+						{name ? <Image src={art[`../../assets/home/picks/${name}.jpg`].default} alt="" width={320} loading="lazy" /> : <b style={`--c:${ink}`} />}
+					</span>
+					<span class="what"><strong lang={/[一-鿿]/.test(title) ? 'zh-Hant' : undefined}>{title}</strong><small>{from}</small></span>
+				</a>
+			</li>
+		))}
+	</ul>
+</Tile>
+
+<style is:global>
+	.picks { container-type: size; background: #f5e2b0; color: #3b2508; }
+	.picks ul { position: absolute; inset: 44px 8px 8px; display: grid; grid-template-columns: repeat(3, 1fr); }
+	.picks li[hidden] { display: none; }
+	.picks li { min-width: 0; }
+	.picks li a { --u: min(33cqw, 66cqh); display: grid; grid-template-rows: 1fr auto; height: 100%; padding: 0 10px 8px; border-radius: 12px; transition: background 0.25s; }
+	.picks li a:hover { background: rgb(255 255 255 / 0.38); }
+	.picks .what { display: grid; align-content: start; gap: 2px; min-height: 58px; text-align: center; }
+	.picks strong { font-size: 16px; font-weight: 550; line-height: 1.2; letter-spacing: -0.015em; text-wrap: balance; }
+	.picks small { font-size: 13px; line-height: 1.25; opacity: 0.76; }
+
+	/* A record in its sleeve, a screen, a book and a sheet of paper */
+	.picks .thing { position: relative; place-self: center; display: grid; grid-template-rows: 100%; transition: rotate 0.6s var(--pop), scale 0.6s var(--pop), translate 0.6s var(--pop); }
+	.picks .thing :is(img, b) { position: relative; display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; box-shadow: 0 14px 22px -10px rgb(70 40 5 / 0.6); }
+	.picks .record { width: calc(var(--u) * 0.66); aspect-ratio: 1; translate: -9% 0; border-radius: 4px; rotate: -3deg; }
+	.picks .record i { position: absolute; inset: 3%; border-radius: 50%; translate: 26% 0; background: radial-gradient(circle, #f5e2b0 0 3%, #e2662f 4% 30%, transparent 31%), conic-gradient(#17130f, #4a433c 12%, #17130f 24% 50%, #4a433c 62%, #17130f 74%); transition: translate 0.7s var(--settle); }
+	.picks a:hover .record i { translate: 42% 0; animation: spin 1.8s linear infinite; }
+	.picks .screen { width: calc(var(--u) * 0.9); aspect-ratio: 16 / 9.4; border-radius: 9px; rotate: 2deg; }
+	.picks .book { width: calc(var(--u) * 0.48); aspect-ratio: 2 / 3; border-radius: 3px 6px 6px 3px; rotate: -4deg; }
+	.picks .book::after { content: ''; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, rgb(255 255 255 / 0.35) 2%, rgb(0 0 0 / 0.22) 6%, transparent 11%); }
+	.picks .page { grid-template-rows: 47% 1fr; gap: 7%; width: calc(var(--u) * 0.58); aspect-ratio: 4 / 5; padding: 6% 6% 0; background: #fffdf8; border-radius: 4px; box-shadow: 0 14px 22px -10px rgb(70 40 5 / 0.6); rotate: 4deg; }
+	.picks .page :is(img, b) { border-radius: 2px; box-shadow: none; }
+	.picks .page b { background: var(--c); }
+	.picks .page::after { content: ''; height: 84%; background: repeating-linear-gradient(#d3ccbd 0 3px, transparent 3px 9px); }
+	.picks a:hover .thing { scale: 1.07; rotate: 0deg; }
+	@keyframes spin { to { rotate: 1turn; } }
+
+	/* A column of rows where there's no width to stand side by side */
+	@media (max-width: 640px) {
+		.picks ul { inset: 48px 10px 12px; grid-template: repeat(3, 1fr) / 1fr; }
+		.picks li { min-height: 0; }
+		.picks li a { --u: 25cqw; grid-template: 1fr / 27cqw 1fr; align-items: center; gap: 14px; padding: 0 6px; }
+		.picks .what { min-height: 0; text-align: left; }
+	}
+</style>
+
+<script>
+	const items = [...document.querySelectorAll<HTMLElement>('.picks li')];
+	const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Taipei' }).format();
+	const from = Math.floor(Date.parse(today) / 864e5) * 3;
+	const chosen = [0, 1, 2].map((i) => items[(from + i) % items.length]);
+	items.forEach((item) => (item.hidden = !chosen.includes(item)));
+</script>

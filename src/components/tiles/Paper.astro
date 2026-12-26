@@ -1,0 +1,25 @@
+---
+import { Image } from 'astro:assets';
+import Tile from '../Tile.astro';
+import paper from '../../assets/home/paper.jpg';
+
+// Phrases to mark, in px on the 1100 × 1424 page scan: x, y, width
+const marks = [[450, 174, 318], [338, 477, 124], [440, 512, 69], [113, 530, 108], [386, 459, 122], [298, 674, 82]];
+---
+
+<Tile id="paper" title="Can LLMs explain themselves?" sub="AAAI 2024 Student Abstract" href="https://ojs.aaai.org/index.php/AAAI/article/view/30470" class="paper">
+	<div class="sheet" aria-hidden="true">
+		<Image src={paper} alt="" width={440} densities={[1, 2]} />
+		{marks.map(([x, y, w], i) => <i style={`left:${x / 11}%;top:${y / 14.24}%;width:${w / 11}%;--n:${i}`} />)}
+	</div>
+</Tile>
+
+<style is:global>
+	.paper { background: #ffd9c7; color: #4a1d0c; }
+	.paper .sheet { position: absolute; top: 82px; left: -8%; width: 140%; rotate: -6deg; box-shadow: 0 18px 40px -12px rgb(120 45 15 / 0.45); transition: rotate 0.9s var(--settle), translate 0.9s var(--settle); }
+	.paper:hover .sheet { rotate: -2deg; translate: -2% -14px; }
+	.paper .sheet img { width: 100%; height: auto; }
+	.paper i { position: absolute; height: 1.55%; border-radius: 2px; background: #ffd000; mix-blend-mode: multiply; transform-origin: left; animation: mark 9s calc(var(--n) * 0.5s) infinite both var(--settle); }
+	.paper i:first-of-type { height: 2%; }
+	@keyframes mark { 0%, 6% { transform: scaleX(0); } 14%, 80% { transform: none; opacity: 1; } 86%, 100% { transform: none; opacity: 0; } }
+</style>

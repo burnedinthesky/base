@@ -1,0 +1,122 @@
+---
+import Tile from '../Tile.astro';
+---
+
+<Tile id="commonground" title="CommonGround" sub="Social media that forms consensus" href="https://github.com/commonground-project" wide class="cg">
+	<canvas aria-hidden="true"></canvas>
+</Tile>
+
+<style is:global>
+	.cg { background: radial-gradient(120% 160% at 85% 0%, #3fb984, #0d7d62 60%); color: #fff; }
+	.cg > header p { opacity: 0.88; }
+	.cg canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+</style>
+
+<script>
+	import { clamp, fit, lerp, loop, smooth } from '../../scripts/motion';
+
+	// Two plateaus of opinion with a rift between them. Messages cross, each one shifts where somebody stands,
+	// and once everyone is level the view lifts: the common ground is the project's logo.
+	interface Post { x: number; y: number; camp: number; joins: number; high: number; at: number; from: number; lift: number; speed: number; sx: number; sy: number }
+	const LOOP = 13, TALK = 1.3, LEVEL = 6.6, RISE = 6.9, SPLIT = 11.6, FLIGHT = 0.8, STILL = 9.5;
+	const tile = document.querySelector<HTMLElement>('.cg')!;
+	const mouse = { x: -999, y: -999 };
+	let W = 0, H = 0;
+	const ctx = fit(tile.querySelector('canvas')!, (w, h) => { W = w; H = h; });
+
+	const noise = (n: number) => { const v = Math.sin(n * 91.7) * 43758.5453; return v - Math.floor(v); };
+	const inLogo = (x: number, y: number) => (x > 0 && y > 0 ? Math.hypot(x - 1, y - 1) < 0.96 : Math.hypot(x, y) < 1.03);
+	// Rows start a little off centre, which leaves the cross-shaped gap in the mark
+	const half = Array.from({ length: 8 }, (_, i) => 0.115 + i * 0.126), line = [...half.map((v) => -v).reverse(), ...half];
+	const posts: Post[] = line.flatMap((y) => line.filter((x) => inLogo(x, y)).map((x) => {
+		const n = noise(x * 13 + y * 37), camp = x < 0 ? 1 : 0;
+		const hills = Math.sin(x * 5 + 1) * 0.1 + Math.cos(y * 4.4) * 0.12 + (n - 0.5) * 0.2;
+		return { x, y, camp, joins: noise(n * 77) < 0.5 ? 1 - camp : camp, high: camp ? 0.5 + hills : -0.18 + hills * 0.6, at: 0, from: 0, lift: 0, speed: 0, sx: 0, sy: 0 };
+	}));
+	posts.forEach((post, i) => {
+		// The people nearest the rift are reached first
+		post.at = lerp(TALK, LEVEL - 0.7, clamp(Math.abs(post.x) * 0.72 + noise(i) * 0.28));
+		const others = posts.filter((other) => other.camp !== post.camp && Math.abs(other.x) < Math.abs(post.x) + 0.35);
+		post.from = posts.indexOf(others[Math.floor(noise(i + 0.5) * others.length)]);
+	});
+
+	const tops = [[255, 255, 255], [255, 210, 74]], sides = [[150, 205, 180], [214, 142, 28]];
+	const css = (list: number[][], k: number) => `rgb(${list[0].map((v, i) => Math.round(lerp(v, list[1][i], k))).join(' ')})`;
+
+	tile.addEventListener('pointermove', (e) => { const r = tile.getBoundingClientRect(); mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top; });
+	tile.addEventListener('pointerleave', () => (mouse.x = mouse.y = -999));
+
+	loop(tile, (dt, time) => {
+		ctx.clearRect(0, 0, W, H);
+		const t = time % LOOP, wide = W > H * 1.4;
+		const above = smooth((t - RISE) / 1.5) * (1 - smooth((t - SPLIT) / 1.3));
+		const apart = 1 - smooth((t - TALK) / (LEVEL - TALK)) * (1 - smooth((t - SPLIT) / 1.2));
+		const tilt = lerp(1.02, 0, above), yaw = lerp(0.5 + Math.sin(time * 0.35) * 0.1, 0, above);
+		const cos = Math.cos(yaw), sin = Math.sin(yaw), flat = Math.cos(tilt), tall = Math.sin(tilt);
+		const R = H * lerp(wide ? 0.45 : 0.36, wide ? 0.37 : 0.33, above);
+		const cx = W * (wide ? 0.7 : 0.5), cy = H * lerp(wide ? 0.58 : 0.64, wide ? 0.52 : 0.58, above);
+		const place = (x: number, y: number, z: number) => {
+			const px = x + (x < 0 ? -1 : 1) * apart * 0.13;
+			const across = px * cos - y * sin, deep = px * sin + y * cos;
+			return [cx + across * R, cy + (deep * flat - z * tall) * R, deep];
+		};
+
+		const flying: (() => void)[] = [];
+		const drawn = posts.map((post, i) => {
+			const heard = t < SPLIT ? clamp((t - post.at) / 0.75) : 1 - smooth((t - SPLIT - noise(i) * 0.4) / 0.7);
+			// Landing pushes a post down before it settles level with the rest
+			const land = t < SPLIT ? smooth(heard) + Math.sin(heard * Math.PI * 2) * (1 - heard) * 0.35 : heard;
+			const near = clamp(1 - Math.hypot(post.sx - mouse.x, post.sy - mouse.y) / 74);
+			if (dt) {
+				post.speed = (post.speed + (near * near * 0.34 - post.lift) * 150 * dt) * Math.exp(-11 * dt);
+				post.lift += post.speed * dt;
+			}
+			const sway = Math.sin(time * 1.6 + post.x * 4 + post.y * 3) * 0.025;
+			const z = lerp(post.high, 0.2, land) + post.lift + sway;
+			const side = lerp(post.camp, post.joins, t < SPLIT ? smooth(heard * 2.4) : heard);
+			const [x, y, deep] = place(post.x, post.y, z), foot = place(post.x, post.y, -0.45)[1];
+			post.sx = x;
+			post.sy = y;
+
+			const p = (t - post.at + FLIGHT) / FLIGHT;
+			if (post.joins !== post.camp && p > 0 && p < 1) flying.push(() => {
+				const a = posts[post.from];
+				for (let tail = 5; tail >= 0; tail--) {
+					const q = smooth(p - tail * 0.028), arc = Math.sin(q * Math.PI) * R * 0.62;
+					ctx.globalAlpha = 1 - tail / 6;
+					ctx.fillStyle = css(tops, post.joins);
+					ctx.beginPath();
+					ctx.arc(lerp(a.sx, x, q), lerp(a.sy, y, q) - arc, R * 0.03 * (1 - tail * 0.12), 0, 7);
+					ctx.fill();
+				}
+				ctx.globalAlpha = 1;
+			});
+			return { x, y, deep, foot, side, r: R * 0.05 * (1 + post.lift * (1 - tall) * 1.6) };
+		}).sort((a, b) => a.deep - b.deep);
+
+		ctx.fillStyle = `rgb(4 58 44 / ${0.28 * tall})`;
+		for (const { x, foot, r } of drawn) {
+			ctx.beginPath();
+			ctx.ellipse(x + R * 0.05, foot + R * 0.03, r * 2.3, r * 1.5, 0, 0, 7);
+			ctx.fill();
+		}
+		for (const { x, y, foot, side, r } of drawn) {
+			const thin = r * flat;
+			if (foot - y > 0.5) {
+				const shade = ctx.createLinearGradient(0, y, 0, foot);
+				shade.addColorStop(0, css(sides, side));
+				shade.addColorStop(1, '#1d7f63');
+				ctx.fillStyle = shade;
+				ctx.beginPath();
+				ctx.ellipse(x, foot, r, thin, 0, 0, Math.PI);
+				ctx.ellipse(x, y, r, thin, 0, Math.PI, 0, true);
+				ctx.fill();
+			}
+			ctx.fillStyle = css(tops, side);
+			ctx.beginPath();
+			ctx.ellipse(x, y, r, thin, 0, 0, 7);
+			ctx.fill();
+		}
+		flying.forEach((draw) => draw());
+	}, STILL);
+</script>

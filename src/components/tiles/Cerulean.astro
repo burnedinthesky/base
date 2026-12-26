@@ -1,0 +1,99 @@
+---
+import { Image } from 'astro:assets';
+import Tile from '../Tile.astro';
+import aurora from '../../assets/home/aurora.jpg';
+import mark from '../../assets/home/cerulean-mark.png';
+---
+
+<Tile id="cerulean" title="Cerulean" href="https://cerulean.works" wide class="cerulean">
+	<img class="still" src={aurora.src} alt="" />
+	<canvas data-src={aurora.src} aria-hidden="true"></canvas>
+	<p class="line"><Image src={mark} alt="" width={40} height={40} densities={[1, 2]} />Pushing the frontier of efficient pretraining, in the open</p>
+</Tile>
+
+<style is:global>
+	.cerulean { background: #050b1e; color: #f4f7ff; }
+	.cerulean .still, .cerulean canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+	.cerulean canvas { opacity: 0; transition: opacity 0.8s; }
+	.cerulean canvas.on { opacity: 1; }
+	.cerulean .line { position: absolute; z-index: 2; left: 18px; bottom: 18px; width: min(440px, calc(100% - 36px)); font-size: 30px; line-height: 1.14; letter-spacing: -0.03em; pointer-events: none; text-wrap: balance; }
+	.cerulean .line img { display: inline-block; width: 0.86em; height: 0.86em; margin-right: 0.28em; vertical-align: -0.08em; }
+</style>
+
+<script>
+	import { loop, reduced } from '../../scripts/motion';
+
+	const canvas = document.querySelector<HTMLCanvasElement>('.cerulean canvas')!;
+	const gl = reduced ? null : canvas.getContext('webgl', { antialias: false });
+	if (gl) {
+		const vert = `attribute vec2 p; varying vec2 v; void main() { v = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }`;
+		const frag = `precision highp float; varying vec2 v; uniform sampler2D img; uniform float t, aspect; uniform vec2 m, res;
+			float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+			float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+				return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + 1.), f.x), f.y); }
+			void main() {
+				vec2 uv = v; float imgA = 1.6;
+				if (aspect > imgA) uv.y = (uv.y - .5) * imgA / aspect + .5; else uv.x = (uv.x - .5) * aspect / imgA + .6;
+				// a slow drift plus a finer ripple that runs along the curtains
+				vec2 q = uv * vec2(3., 2.);
+				uv += (vec2(noise(q + t * .11), noise(q + 9. - t * .09)) - .5) * .16;
+				uv.x += sin(uv.y * 9. + t * .55) * .010;
+				uv += (m - v) * .10 * exp(-6. * dot((m - v) * vec2(aspect, 1.), (m - v) * vec2(aspect, 1.)));
+				vec3 c = texture2D(img, clamp(uv * .92 + .04, 0., 1.)).rgb;
+				float ray = noise(vec2(uv.x * 16. + uv.y * 9. - t * .35, uv.y * 1.5 + t * .12));
+				c *= .82 + ray * .75;
+				vec2 g = v * vec2(aspect, 1.) * 26.; vec2 id = floor(g); float h = hash(id);
+				vec2 o = fract(g) - vec2(hash(id + 3.), hash(id + 7.)) * .8 - .1;
+				c += step(.86, h) * smoothstep(.055, 0., length(o)) * (.45 + .55 * sin(t * (1. + h * 2.) + h * 90.));
+				gl_FragColor = vec4(c, 1.);
+			}`;
+		const program = gl.createProgram()!;
+		for (const [type, src] of [[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]] as const) {
+			const shader = gl.createShader(type)!;
+			gl.shaderSource(shader, src);
+			gl.compileShader(shader);
+			gl.attachShader(program, shader);
+		}
+		gl.linkProgram(program);
+		if (gl.getProgramParameter(program, gl.LINK_STATUS)) {
+			gl.useProgram(program);
+			gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+			gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+			gl.enableVertexAttribArray(0);
+			gl.bindAttribLocation(program, 0, 'p');
+			gl.vertexAttribPointer(gl.getAttribLocation(program, 'p'), 2, gl.FLOAT, false, 0, 0);
+			const u = (name: string) => gl.getUniformLocation(program, name);
+			const uT = u('t'), uA = u('aspect'), uM = u('m');
+			const target = [0.7, 0.5], mouse = [0.7, 0.5];
+			canvas.parentElement!.addEventListener('pointermove', (e) => {
+				const r = canvas.getBoundingClientRect();
+				target[0] = (e.clientX - r.left) / r.width;
+				target[1] = 1 - (e.clientY - r.top) / r.height;
+			});
+			new ResizeObserver(() => {
+				const d = Math.min(devicePixelRatio || 1, 1.5);
+				canvas.width = canvas.clientWidth * d;
+				canvas.height = canvas.clientHeight * d;
+				gl.viewport(0, 0, canvas.width, canvas.height);
+			}).observe(canvas);
+			const image = new Image();
+			image.onload = () => {
+				gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+				gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, image);
+				for (const wrap of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, wrap, gl.CLAMP_TO_EDGE);
+				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+				canvas.classList.add('on');
+				loop(canvas, (_, t) => {
+					mouse[0] += (target[0] - mouse[0]) * 0.05;
+					mouse[1] += (target[1] - mouse[1]) * 0.05;
+					gl.uniform1f(uT, t);
+					gl.uniform1f(uA, canvas.width / canvas.height);
+					gl.uniform2f(uM, mouse[0], mouse[1]);
+					gl.drawArrays(gl.TRIANGLES, 0, 3);
+				});
+			};
+			image.src = canvas.dataset.src!;
+		}
+	}
+</script>

@@ -1,0 +1,580 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout title="Andrew’s calendar" description="See when Andrew is busy, and book a time." theme="#ffffff">
+	<link slot="head" rel="preload" href="/cal/events.json" as="fetch" crossorigin />
+	<main class="cal">
+		<header>
+			<div class="bar">
+				<h1><span class="month">Calendar</span> <span class="year"></span></h1>
+				<button type="button" class="today" hidden>Today</button>
+				<button type="button" class="zone" hidden></button>
+			</div>
+			<div class="deck">
+				<div class="ticker"></div>
+				<div class="months">
+					<div class="week" aria-hidden="true">{['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d) => <span>{d}</span>)}</div>
+					<div class="pages"></div>
+				</div>
+			</div>
+			<button type="button" class="grip" aria-expanded="false" aria-label="Show the whole month"></button>
+			<a class="book" href="https://calendar.notion.com/meet/burnedinthesky/book" target="_blank" rel="noopener">Book a time with me</a>
+		</header>
+		<div class="list" tabindex="-1">
+			<p class="note" role="status" hidden></p>
+			<div class="days"></div>
+			<p class="end">That’s as far as this goes. <a href="/">Back to Andrew</a></p>
+		</div>
+		<section class="wk" aria-label="Week or month">
+			<div class="wk-top">
+				<h2></h2>
+				<div class="views" role="group" aria-label="View">
+					<button type="button" data-view="week" aria-pressed="true">Week</button>
+					<button type="button" data-view="month" aria-pressed="false">Month</button>
+				</div>
+				<button type="button" data-by="-1" aria-label="Previous"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg></button>
+				<button type="button" data-by="1" aria-label="Next"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg></button>
+			</div>
+			<div class="wk-days"></div>
+			<div class="wk-all"></div>
+			<div class="wk-scroll"><div class="wk-hours"></div></div>
+			<div class="mo"></div>
+		</section>
+		<noscript><p class="note">This calendar needs JavaScript, but <a href="https://calendar.notion.com/meet/burnedinthesky/book">booking a time</a> may work without it.</p></noscript>
+	</main>
+</Layout>
+
+<style is:global>
+	@property --open { syntax: '<number>'; inherits: true; initial-value: 0; }
+
+	.cal {
+		--c: #3d9bf0; --blue: #0f6cc4;
+		--ink: #1b1d22; --muted: #6a6c74; --faint: #9d9fa6; --soft: #55585f; --tile: #efeeec;
+		color: var(--ink);
+		display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); height: 100dvh;
+	}
+
+	/* The dark half: a strip of days that pulls down into a month */
+	.cal header { position: relative; z-index: 2; padding: max(14px, env(safe-area-inset-top)) 0 0; border-radius: 0 0 24px 24px; background: #fff; box-shadow: 0 0 0 1px rgb(27 29 34 / 0.05), 0 10px 28px -16px rgb(27 29 34 / 0.28); }
+	.cal .bar { display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px; }
+	.cal h1 { margin-right: auto; font-size: 25px; font-weight: 600; letter-spacing: -0.035em; white-space: nowrap; }
+	.cal .year { font-weight: 400; opacity: 0.55; }
+	.cal .bar button { height: 32px; padding: 0 12px; border-radius: 10px; background: var(--tile); font-size: 14px; white-space: nowrap; transition: background 0.2s, scale 0.3s var(--pop); }
+	.cal .bar button:active { scale: 0.95; }
+	.cal .bar .zone { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+	.cal .bar .today { flex-shrink: 0; color: var(--blue); font-weight: 550; }
+	.cal .bar .zone:disabled { background: none; padding: 0; opacity: 0.6; cursor: default; }
+
+	.cal .deck { --open: 0; --rows: 6; position: relative; overflow: hidden; height: calc(116px + var(--open) * (var(--rows) * 44px - 82px)); margin-top: 8px; transition: --open 0.5s var(--settle); }
+	.cal .deck.drag { transition: none; }
+	.cal .ticker, .cal .months { position: absolute; inset: 0 8px auto; }
+	.cal .ticker { display: flex; overflow-x: auto; scrollbar-width: none; opacity: calc(1 - var(--open) * 2.2); translate: 0 calc(var(--open) * 30px); }
+	.cal .months { opacity: calc(var(--open) * 1.8 - 0.8); translate: 0 calc((1 - var(--open)) * -24px); }
+	.cal [inert] { pointer-events: none; }
+	.cal .ticker button { position: relative; flex: 0 0 calc(100% / 7); display: grid; justify-items: center; align-content: start; gap: 1px; height: 112px; padding-top: 7px; border-radius: 14px; font-variant-numeric: tabular-nums; transition: background 0.25s; }
+	.cal .ticker small { font-size: 12px; opacity: 0.6; }
+	.cal .ticker b { font-size: 21px; font-weight: 500; line-height: 1.2; letter-spacing: -0.02em; }
+	.cal .ticker .rest { opacity: 0.55; }
+	.cal .ticker [aria-current] :is(small, b) { color: var(--blue); opacity: 1; }
+	.cal .ticker .on { background: var(--tile); }
+	.cal .ticker .on b { font-weight: 650; }
+	/* One day, midnight at the top to midnight at the bottom */
+	.cal .shape { position: relative; width: 22px; height: 50px; margin-top: 5px; border-radius: 5px; background: rgb(27 29 34 / 0.06); overflow: hidden; }
+	.cal .shape i { position: absolute; left: 0; right: 0; min-height: 3px; border-radius: 2px; background: var(--c); transform-origin: top; animation: grow 0.6s var(--settle) backwards; }
+	@keyframes grow { from { transform: scaleY(0); opacity: 0; } }
+
+	.cal .week, .cal .page { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
+	.cal .week { height: 26px; font-size: 12px; opacity: 0.55; }
+	.cal .pages { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+	.cal .page { flex: 0 0 100%; scroll-snap-align: start; grid-auto-rows: 44px; align-content: start; }
+	.cal .page > * { position: relative; isolation: isolate; display: grid; place-items: center; font-size: 17px; font-variant-numeric: tabular-nums; }
+	.cal .page > span { color: var(--faint); opacity: 0.75; }
+	.cal .page button::before { content: ''; position: absolute; inset: 1px calc(50% - 21px); border-radius: 13px; transition: background 0.25s; }
+	.cal .page .on::before { z-index: -1; background: var(--tile); }
+	.cal .page [aria-current] { color: var(--blue); font-weight: 650; }
+	.cal .page b { font-weight: inherit; translate: 0 -4px; }
+	.cal .dots { position: absolute; bottom: 7px; display: flex; gap: 3px; }
+	.cal .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--c); }
+
+	.cal .grip { display: block; width: 100%; height: 26px; touch-action: none; border-radius: 0 0 24px 24px; }
+	.cal .grip::before { content: ''; display: block; width: 38px; height: 5px; margin: 0 auto; border-radius: 3px; background: rgb(27 29 34 / 0.18); transition: width 0.3s var(--pop); }
+	.cal .grip:hover::before { width: 52px; }
+
+	.cal .book { position: fixed; z-index: 3; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); translate: -50% 0; padding: 14px 26px; border-radius: 16px; background: var(--blue); color: #fff; font-size: 17px; font-weight: 550; letter-spacing: -0.015em; white-space: nowrap; box-shadow: 0 12px 26px -8px rgb(15 80 150 / 0.55); transition: scale 0.35s var(--pop); }
+	.cal .book:hover { scale: 1.03; }
+	.cal .book:active { scale: 0.97; }
+
+	/* The light half: every day in turn */
+	.cal .list { position: relative; overflow-y: auto; overscroll-behavior: contain; padding: 6px 16px 110px; outline: none; }
+	.cal .note { margin: 10px 0 4px; padding: 12px 14px; border-radius: 12px; background: #dcebfa; font-size: 15px; }
+	.cal .note :is(a, button) { font-weight: 550; text-decoration: underline; text-underline-offset: 0.18em; }
+	.cal h2 { position: sticky; top: -6px; z-index: 1; display: flex; align-items: baseline; gap: 7px; margin: 0 -16px; padding: 14px 18px 8px; background: linear-gradient(var(--ground) 82%, rgb(250 248 245 / 0)); font-size: 17px; font-weight: 600; letter-spacing: -0.02em; }
+	.cal h2 span { font-weight: 400; color: var(--muted); }
+	.cal .now-day h2 b { color: var(--blue); }
+	.cal h2 b { font-weight: inherit; }
+	.cal .none { padding: 0 2px 8px; color: var(--muted); }
+	.cal .days ul { display: grid; gap: 6px; padding-bottom: 8px; }
+	.cal .event { position: relative; display: grid; grid-template-columns: 1fr auto; align-content: center; column-gap: 12px; min-height: var(--h, 54px); padding: 8px 14px 8px 20px; border-radius: 13px; background: color-mix(in oklab, var(--c) 17%, var(--ground)); overflow: hidden; }
+	.cal .event::before { content: ''; position: absolute; left: 7px; top: 8px; bottom: 8px; width: 4px; border-radius: 2px; background: var(--c); }
+	.cal .event strong { font-size: 16px; font-weight: 550; letter-spacing: -0.015em; }
+	.cal .event span { grid-column: 1; font-size: 14px; color: var(--soft); font-variant-numeric: tabular-nums; }
+	.cal .event em { grid-area: 1 / 2 / span 2; align-self: center; font-style: normal; font-size: 14px; color: var(--soft); }
+	.cal .event.past { opacity: 0.6; }
+	.cal .event.live { background: linear-gradient(90deg, color-mix(in oklab, var(--c) 38%, var(--ground)) var(--done), color-mix(in oklab, var(--c) 17%, var(--ground)) 0); }
+	.cal .line { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 550; color: #c4381c; font-variant-numeric: tabular-nums; }
+	.cal .line::after { content: ''; flex: 1; height: 2px; border-radius: 1px; background: currentColor; }
+	.cal .wait li { height: 54px; border-radius: 13px; background: var(--tile); animation: wait 1s infinite alternate ease-in-out; }
+	@keyframes wait { to { opacity: 0.45; } }
+	.cal .end { padding: 40px 0 10px; text-align: center; color: var(--muted); }
+	.cal .end a { color: var(--ink); text-decoration: underline rgb(27 29 34 / 0.25); text-underline-offset: 0.18em; }
+
+	.cal .bar:has(.today:not([hidden])) .year { display: none; }
+	@media (max-width: 370px) {
+		.cal .bar { padding: 0 14px; gap: 6px; }
+		.cal h1 { font-size: 22px; }
+		.cal .bar button { padding: 0 9px; }
+	}
+
+	.cal .wk { display: none; }
+
+	/* With room to spare: the month and the list on the left, the week by the hour on the right */
+	@media (min-width: 860px) {
+		.cal { grid-template: auto minmax(0, 1fr) / clamp(310px, 27vw, 380px) minmax(0, 1fr); }
+		.cal header { margin: 12px 0 0 12px; padding: 12px 0 16px; border-radius: 22px; box-shadow: 0 0 0 1px rgb(27 29 34 / 0.07); }
+		.cal .deck { --open: 1; transition: height 0.4s var(--settle); }
+		.cal .ticker, .cal .grip { display: none; }
+		.cal .book { position: static; display: block; translate: none; margin: 8px 16px 0; padding: 11px; border-radius: 12px; font-size: 16px; text-align: center; box-shadow: none; }
+		.cal .list { padding-bottom: 30px; scrollbar-width: none; }
+
+		.cal .wk { grid-area: 1 / 2 / span 2; display: flex; flex-direction: column; min-width: 0; padding: 22px 22px 18px 14px; }
+		.cal .wk-top { display: flex; align-items: center; gap: 6px; padding-left: 52px; }
+		.cal .wk h2 { position: static; margin: 0 auto 0 0; padding: 0; background: none; font-size: 25px; letter-spacing: -0.035em; }
+		.cal .wk-top button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; background: var(--tile); transition: scale 0.3s var(--pop), opacity 0.2s; }
+		.cal .wk-top button:active { scale: 0.93; }
+		.cal .wk-top button:disabled { opacity: 0.4; cursor: default; }
+		.cal .wk-top svg { width: 16px; }
+		.cal .views { display: flex; margin-right: 6px; padding: 3px; border-radius: 12px; background: var(--tile); }
+		.cal .views button { width: auto; height: 30px; padding: 0 14px; border-radius: 9px; background: none; font-size: 14px; color: var(--muted); }
+		.cal .views [aria-pressed='true'] { background: #fffdfa; color: var(--ink); font-weight: 550; box-shadow: 0 1px 4px rgb(27 29 34 / 0.16); }
+		.cal .wk-days, .cal .wk-all, .cal .wk-hours { display: grid; grid-template-columns: 52px repeat(7, minmax(0, 1fr)); }
+		.cal .wk-days { margin-top: 16px; padding-bottom: 8px; }
+		.cal .wk-days button { display: flex; align-items: baseline; justify-content: center; gap: 6px; height: 36px; line-height: 36px; border-radius: 11px; color: var(--muted); transition: background 0.2s; }
+		.cal .wk-days b { font-size: 20px; font-weight: 500; letter-spacing: -0.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+		.cal .wk-days :disabled { cursor: default; opacity: 0.5; }
+		.cal .wk-days [aria-current] :is(b, small) { color: var(--blue); font-weight: 650; }
+		.cal .wk-days small { font-size: 14px; }
+		.cal .wk-days .on { background: var(--tile); }
+		.cal .wk-all { padding-bottom: 6px; }
+		.cal .wk-all small, .cal .wk-hours small { padding-right: 9px; font-size: 12px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+		.cal .wk-all small { line-height: 26px; }
+		.cal .wk-all div { display: grid; align-content: start; gap: 2px; padding: 0 2px; }
+		.cal .wk-all i { height: 26px; line-height: 26px; }
+		.cal .wk-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; border-top: 1px solid #e2e1df; }
+		.cal .wk-hours { position: relative; height: 100%; min-height: 744px; }
+		.cal .wk-hours small { position: absolute; left: 0; width: 52px; translate: 0 -50%; }
+		.cal .wk-col { position: relative; border-left: 1px solid #e8e7e5; background: repeating-linear-gradient(transparent 0 calc(100% / 24 - 1px), #e8e7e5 calc(100% / 24 - 1px) calc(100% / 24)); }
+		.cal .wk-col.gone { background-color: rgb(236 236 236 / 0.5); }
+		.cal .wk i { overflow: hidden; padding: 0 6px 0 10px; border-radius: 7px; background: color-mix(in oklab, var(--c) 26%, var(--ground)); box-shadow: inset 4px 0 var(--c); font-style: normal; font-size: 13px; font-weight: 550; white-space: nowrap; text-overflow: ellipsis; }
+		.cal .wk-col i { position: absolute; min-height: 15px; border: 1px solid var(--ground); line-height: 1.3; }
+		.cal .wk-col i.short { display: flex; align-items: center; border-radius: 5px; font-size: 11.5px; line-height: 1; }
+		.cal .wk-col i:not(.short) { padding-top: 4px; }
+		.cal .wk-col i span { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 400; color: var(--soft); }
+		/* The big month takes over from the little one */
+		.cal.monthly .deck { height: 0; margin: 0; }
+		.cal.monthly h1 { display: none; }
+		.cal.monthly .zone { margin-left: auto; }
+		.cal.monthly .bar:not(:has(.today:not([hidden]))) .zone { margin: 0; }
+		.cal.monthly :is(.wk-all, .wk-scroll) { display: none; }
+		.cal.monthly .wk-top { padding-left: 10px; }
+		.cal.monthly .wk-days { grid-template-columns: repeat(7, minmax(0, 1fr)); padding-bottom: 4px; }
+		.cal.monthly .wk-days span { height: 26px; font-size: 14px; text-align: center; color: var(--muted); }
+		.cal:not(.monthly) .mo { display: none; }
+		.cal .mo { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); border-top: 1px solid #e2e1df; }
+		.cal .mo > * { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 5px; overflow: hidden; border: solid #e8e7e5; border-width: 0 0 1px 1px; text-align: left; transition: background 0.2s; }
+		.cal .mo > :nth-child(7n + 1) { border-left: 0; }
+		.cal .mo > button:hover { background: rgb(236 236 236 / 0.6); }
+		.cal .mo > .on { background: var(--tile); }
+		.cal .mo b { align-self: flex-start; min-width: 26px; height: 26px; margin-bottom: 1px; padding: 0 4px; border-radius: 8px; line-height: 26px; font-size: 15px; font-weight: 500; text-align: center; font-variant-numeric: tabular-nums; }
+		.cal .mo .gone { background: rgb(236 236 236 / 0.5); }
+		.cal .mo :is(.gone, .away) b { color: var(--faint); font-weight: 400; }
+		.cal .mo [aria-current] b { background: var(--blue); color: #fff; font-weight: 650; }
+		.cal .mo i { flex-shrink: 0; height: 21px; line-height: 21px; font-size: 12.5px; }
+		.cal .mo i span { font-weight: 400; color: var(--soft); }
+		.cal .mo small { padding-left: 6px; font-size: 12px; color: var(--muted); }
+
+		.cal .wk .past { opacity: 0.55; }
+		.cal .wk-now { position: absolute; z-index: 1; left: -4px; right: 0; height: 2px; translate: 0 -1px; background: #d8401f; pointer-events: none; }
+		.cal .wk-now::before { content: ''; position: absolute; left: 0; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: inherit; }
+	}
+	@media (min-width: 860px) and (max-width: 1240px) {
+		.cal .mo i span { display: none; }
+	}
+</style>
+
+<script>
+	import { clamp, reduced } from '../scripts/motion';
+	import type { Block } from '../feed';
+
+	const HOME = 'Asia/Taipei', DAY = 86400_000, MONTHS = 4;
+	const cal = document.querySelector<HTMLElement>('.cal')!;
+	const $ = <T extends HTMLElement = HTMLElement>(q: string) => cal.querySelector<T>(q)!;
+	const deck = $('.deck'), ticker = $('.ticker'), months = $('.months'), pages = $('.pages'), grip = $('.grip'), list = $('.list'), days = $('.days'), note = $('.note');
+	const today = $<HTMLButtonElement>('.today'), zone = $<HTMLButtonElement>('.zone');
+	const side = matchMedia('(min-width: 860px)');
+
+	const make = <K extends keyof HTMLElementTagNameMap>(tag: K, name = '', ...inside: (Node | string)[]) => {
+		const el = document.createElement(tag);
+		if (name) el.className = name;
+		el.append(...inside);
+		return el;
+	};
+
+	// Days are 'YYYY-MM-DD' in the chosen time zone, and times are minutes into one of them
+	const local = Intl.DateTimeFormat().resolvedOptions().timeZone || HOME;
+	const hourCycle = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hourCycle ?? 'h12';
+	const place = (tz: string) => tz.split('/').pop()!.replaceAll('_', ' ');
+	const word = (day: string, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en', { ...options, timeZone: 'UTC' }).format(Date.parse(day));
+	const shift = (day: string, by: number) => new Date(Date.parse(day) + by * DAY).toISOString().slice(0, 10);
+	let tz = local, split: Intl.DateTimeFormat;
+	const locate = (ms: number) => {
+		const p = Object.fromEntries(split.formatToParts(ms).map(({ type, value }) => [type, value]));
+		return { day: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute };
+	};
+	const clock = (min: number) => new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-digit', hourCycle, timeZone: 'UTC' }).format((min % 1440) * 60_000);
+	const span = (min: number) => [Math.floor(min / 60) && `${Math.floor(min / 60)}h`, min % 60 && `${min % 60}m`].filter(Boolean).join(' ');
+
+	interface Piece { from: number; to: number; whole: boolean }
+	let events: Block[] | undefined, partial = false, failed = false, loaded = 0;
+	let now = { day: '', min: 0 }, picked = '', range: string[] = [], byDay = new Map<string, Piece[]>();
+
+	function sort() {
+		byDay = new Map([...Array.from({ length: 38 }, (_, i) => shift(now.day, i - 38)), ...range].map((day) => [day, []]));
+		for (const { start, end } of events ?? []) {
+			const whole = typeof start === 'string';
+			const a = whole ? { day: start, min: 0 } : locate(start);
+			const b = typeof end === 'string' ? { day: shift(end, -1), min: 1440 } : locate(end);
+			if (!whole && b.min === 0 && b.day > a.day) { b.day = shift(b.day, -1); b.min = 1440; }
+			for (let day = a.day; day <= b.day; day = shift(day, 1)) {
+				const from = day === a.day ? a.min : 0, to = day === b.day ? b.min : 1440;
+				byDay.get(day)?.push({ from, to, whole: from === 0 && to === 1440 });
+			}
+		}
+		for (const pieces of byDay.values()) {
+			pieces.sort((a, b) => +b.whole - +a.whole || a.from - b.from);
+			if (pieces[0]?.whole) pieces.length = 1; // Busy all day says it all
+		}
+	}
+
+	const pickable = (day: string, ...inside: Node[]) => {
+		const button = make('button', '', ...inside), count = byDay.get(day)!.length;
+		button.type = 'button';
+		button.dataset.day = day;
+		button.setAttribute('aria-label', word(day, { weekday: 'long', day: 'numeric', month: 'long' }) + (events ? (count ? `, busy ${count === 1 ? 'once' : `${count} times`}` : ', nothing planned') : ''));
+		if (day === now.day) button.setAttribute('aria-current', 'date');
+		return button;
+	};
+
+	function build() {
+		split = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+		now = locate(Date.now());
+		const [year, month] = now.day.split('-').map(Number);
+		const last = new Date(Date.UTC(year, month - 1 + MONTHS, 0)).toISOString().slice(0, 10);
+		range = [];
+		for (let day = now.day; day <= last; day = shift(day, 1)) range.push(day);
+		if (!range.includes(picked)) picked = now.day;
+		sort();
+
+		ticker.replaceChildren(...range.map((day) => {
+			const shape = make('span', 'shape', ...byDay.get(day)!.map(({ from, to }) => {
+				const bar = make('i');
+				bar.style.top = `${from / 14.4}%`;
+				bar.style.height = `${(to - from) / 14.4}%`;
+				return bar;
+			}));
+			const button = pickable(day, make('small', '', word(day, { weekday: 'short' })), make('b', '', String(+day.slice(8))), shape);
+			button.classList.toggle('rest', [0, 6].includes(new Date(day).getUTCDay()) && day !== now.day);
+			return button;
+		}));
+
+		pages.replaceChildren(...Array.from({ length: MONTHS }, (_, i) => {
+			const first = new Date(Date.UTC(year, month - 1 + i, 1)), lead = first.getUTCDay();
+			const page = make('div', 'page'), length = new Date(Date.UTC(year, month + i, 0)).getUTCDate();
+			page.dataset.month = first.toISOString().slice(0, 10);
+			page.dataset.rows = String(Math.ceil((lead + length) / 7));
+			for (let d = 0; d < length; d++) {
+				const day = shift(page.dataset.month, d), number = String(d + 1);
+				let cell: HTMLElement;
+				if (day < now.day) cell = make('span', '', number);
+				else cell = pickable(day, make('b', '', number), make('span', 'dots', ...(byDay.get(day)!.length ? [make('i')] : [])));
+				if (!d) cell.style.gridColumnStart = String(lead + 1);
+				page.append(cell);
+			}
+			return page;
+		}));
+
+		fill();
+		zone.hidden = false;
+		zone.disabled = local === HOME;
+		zone.textContent = `${place(tz)} time`;
+		zone.setAttribute('aria-label', local === HOME ? 'Times are in Taipei time' : `Times are in ${place(tz)} time. Switch to ${place(tz === HOME ? local : HOME)} time`);
+		mark(true);
+	}
+
+	function fill() {
+		if (!events) {
+			days.classList.add('wait');
+			days.replaceChildren(...(failed ? [] : range.slice(0, 5).map((day) => make('section', '', heading(day), make('ul', '', make('li'))))));
+			return;
+		}
+		days.classList.remove('wait');
+		days.replaceChildren(...range.map((day) => {
+			const section = make('section', day === now.day ? 'now-day' : '', heading(day)), pieces = byDay.get(day)!;
+			section.dataset.day = day;
+			const rows: HTMLElement[] = pieces.map(({ from, to, whole }) => {
+				const row = make('li', 'event', make('strong', '', 'Busy'));
+				row.append(make('span', '', whole ? 'All day' : `${clock(from)} – ${clock(to)}`));
+				if (!whole) {
+					row.append(make('em', '', span(to - from)));
+					row.style.setProperty('--h', `${clamp(44 + (to - from) / 5, 54, 116)}px`);
+				}
+				if (day === now.day && !whole) {
+					row.classList.toggle('past', to <= now.min);
+					row.classList.toggle('live', from <= now.min && now.min < to);
+					row.style.setProperty('--done', `${((now.min - from) / (to - from)) * 100}%`);
+				}
+				return row;
+			});
+			if (day === now.day && rows.length) {
+				const at = pieces.findIndex(({ from, whole }) => !whole && from > now.min);
+				rows.splice(at < 0 ? rows.length : at, 0, make('li', 'line', clock(now.min)));
+			}
+			section.append(rows.length ? make('ul', '', ...rows) : make('p', 'none', partial ? 'Nothing to show' : 'Nothing planned'));
+			return section;
+		}));
+	}
+	const heading = (day: string) => {
+		const near = day === now.day ? 'Today' : day === shift(now.day, 1) ? 'Tomorrow' : word(day, { weekday: 'long' });
+		const rest = day <= shift(now.day, 1) ? { weekday: 'long', month: 'long', day: 'numeric' } as const : { month: 'long', day: 'numeric' } as const;
+		return make('h2', '', make('b', '', near), make('span', '', word(day, rest)));
+	};
+
+	const weekOf = (day: string) => shift(day, -new Date(day).getUTCDay());
+	const hour = (min: number) => new Intl.DateTimeFormat('en', { hour: 'numeric', ...(min % 60 ? { minute: '2-digit' } as const : {}), hourCycle, timeZone: 'UTC' }).format(min * 60_000);
+	const past = (day: string, to: number) => day < now.day || (day === now.day && to <= now.min);
+	const month = (day: string, by = 0) => new Date(Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1 + by, 1)).toISOString().slice(0, 10);
+	let view = 'week';
+
+	/** The big view beside the list: the picked day's week by the hour, or its month. */
+	function board() {
+		if (!side.matches) return;
+		const steps = view === 'week' ? [shift(weekOf(picked), -1), shift(weekOf(picked), 7)] : [shift(month(picked), -1), month(picked, 1)];
+		cal.querySelector<HTMLButtonElement>('[data-by="-1"]')!.disabled = steps[0] < now.day;
+		cal.querySelector<HTMLButtonElement>('[data-by="1"]')!.disabled = steps[1] > range.at(-1)!;
+		if (view === 'week') week();
+		else bigMonth();
+	}
+
+	function bigMonth() {
+		const first = month(picked), start = weekOf(first), box = $('.mo');
+		const rows = Math.ceil((Date.parse(month(picked, 1)) - Date.parse(start)) / DAY / 7);
+		$('.wk h2').textContent = word(first, { month: 'long', year: 'numeric' });
+		$('.wk-days').replaceChildren(...Array.from({ length: 7 }, (_, i) => make('span', '', word(shift(start, i), { weekday: 'short' }))));
+		const room = Math.max(1, Math.floor((box.clientHeight / rows - 38) / 23));
+		box.replaceChildren(...Array.from({ length: rows * 7 }, (_, i) => {
+			const day = shift(start, i), pieces = byDay.get(day) ?? [], shown = pieces.length > room ? room - 1 : room;
+			const inside: Node[] = [make('b', '', String(+day.slice(8))), ...pieces.slice(0, shown).map(({ from, to, whole }) => {
+				const chip = make('i', past(day, to) ? 'past' : '', 'Busy ', make('span', '', whole ? 'all day' : hour(from)));
+				if (!whole) chip.title = `${clock(from)} – ${clock(to)}`;
+				return chip;
+			})];
+			if (pieces.length > shown) inside.push(make('small', '', shown ? `${pieces.length - shown} more` : `Busy ${pieces.length} times`));
+			const cell = range.includes(day) ? pickable(day, ...inside) : make('div', '', ...inside);
+			cell.classList.toggle('gone', day < now.day);
+			cell.classList.toggle('away', day.slice(0, 7) !== first.slice(0, 7));
+			cell.classList.toggle('on', day === picked);
+			return cell;
+		}));
+	}
+
+	/** It repeats what the list says, so the hours are hidden from screen readers. */
+	function week() {
+		const first = weekOf(picked), last = shift(first, 6), seven = Array.from({ length: 7 }, (_, i) => shift(first, i));
+		$('.wk h2').textContent = `${word(first, { month: 'short', day: 'numeric' })} – ${word(last, first.slice(0, 7) === last.slice(0, 7) ? { day: 'numeric' } : { month: 'short', day: 'numeric' })}`;
+
+		$('.wk-days').replaceChildren(make('span'), ...seven.map((day) => {
+			const inside = [make('small', '', word(day, { weekday: 'short' })), make('b', '', String(+day.slice(8)))];
+			if (range.includes(day)) {
+				const button = pickable(day, ...inside);
+				button.classList.toggle('on', day === picked);
+				return button;
+			}
+			const button = make('button', '', ...inside);
+			button.type = 'button';
+			button.disabled = true;
+			return button;
+		}));
+
+		const whole = seven.map((day) => (byDay.get(day) ?? []).filter((p) => p.whole)), all = $('.wk-all');
+		all.hidden = !whole.some((w) => w.length);
+		all.style.display = all.hidden ? 'none' : '';
+		all.ariaHidden = 'true';
+		all.replaceChildren(make('small', '', 'All day'), ...whole.map((pieces, i) => make('div', '', ...pieces.map(() => make('i', past(seven[i], 1440) ? 'past' : '', 'Busy')))));
+
+		const hours = $('.wk-hours');
+		hours.ariaHidden = 'true';
+		hours.replaceChildren(make('span'), ...seven.map((day) => {
+			const col = make('div', day < now.day ? 'wk-col gone' : 'wk-col'), timed = (byDay.get(day) ?? []).filter((p) => !p.whole);
+			for (const { from, to } of timed) {
+				const times = `${clock(from)} – ${clock(to)}`, short = to - from < 75;
+				const block = make('i', short ? 'short' : '', 'Busy', ...(short ? [] : [make('span', '', times)]));
+				block.classList.toggle('past', past(day, to));
+				block.title = times;
+				Object.assign(block.style, { top: `${from / 14.4}%`, height: `${(to - from) / 14.4}%`, left: '1px', right: '2px' });
+				col.append(block);
+			}
+			if (day === now.day) {
+				const line = make('div', 'wk-now');
+				line.style.top = `${now.min / 14.4}%`;
+				col.append(line);
+			}
+			return col;
+		}), ...Array.from({ length: 11 }, (_, i) => {
+			const label = make('small', '', hour((i + 1) * 120));
+			label.style.top = `${((i + 1) / 12) * 100}%`;
+			return label;
+		}));
+	}
+
+	const wide = () => side.matches || grip.getAttribute('aria-expanded') === 'true';
+	const glide = (jump: boolean): ScrollBehavior => (jump || reduced ? 'instant' : 'smooth');
+	function title() {
+		const month = wide() ? (pages.children[Math.round(pages.scrollLeft / (pages.clientWidth || 1))] as HTMLElement)?.dataset.month ?? picked : picked;
+		$('.month').textContent = word(month, { month: 'long' });
+		$('.year').textContent = month.slice(0, 4);
+		const page = [...pages.children].find((p) => (p as HTMLElement).dataset.month!.slice(0, 7) === month.slice(0, 7)) as HTMLElement;
+		deck.style.setProperty('--rows', page.dataset.rows!);
+	}
+	/** Shows which day is picked, everywhere. */
+	function mark(jump = false) {
+		cal.querySelectorAll('.on').forEach((el) => el.classList.remove('on'));
+		cal.querySelectorAll(`button[data-day="${picked}"]`).forEach((el) => el.classList.add('on'));
+		const day = ticker.querySelector<HTMLElement>('.on')!, page = pages.querySelector<HTMLElement>('.on')!.parentElement!;
+		ticker.scrollTo({ left: day.offsetLeft - (ticker.clientWidth - day.offsetWidth) / 2, behavior: glide(jump) });
+		pages.scrollTo({ left: page.offsetLeft, behavior: glide(jump) });
+		today.hidden = picked === now.day;
+		ticker.inert = wide();
+		months.inert = !wide();
+		title();
+		board();
+	}
+
+	// Picking a day scrolls the list to it, and scrolling the list picks the day at its top
+	let steering = false, rest = 0;
+	function go(day: string, jump = false) {
+		picked = day;
+		mark(jump);
+		const section = days.querySelector<HTMLElement>(`section[data-day="${day}"]`);
+		if (!section) return;
+		steering = true;
+		settle();
+		list.scrollTo({ top: day === now.day ? 0 : section.offsetTop, behavior: glide(jump) });
+	}
+	const settle = () => { clearTimeout(rest); rest = window.setTimeout(() => { steering = false; }, 160); };
+	list.addEventListener('scroll', () => {
+		if (steering) return settle();
+		const top = list.scrollTop + 24;
+		let day = now.day;
+		for (const section of days.children as HTMLCollectionOf<HTMLElement>) {
+			if (section.offsetTop > top) break;
+			day = section.dataset.day ?? day;
+		}
+		if (day !== picked) { picked = day; mark(); }
+	}, { passive: true });
+	pages.addEventListener('scroll', title, { passive: true });
+
+	cal.addEventListener('click', (e) => {
+		const day = (e.target as Element).closest<HTMLElement>('button[data-day]')?.dataset.day;
+		if (day) go(day);
+	});
+	$('.wk-top').addEventListener('click', (e) => {
+		const button = (e.target as Element).closest<HTMLElement>('button'), by = Number(button?.dataset.by);
+		if (button?.dataset.view) {
+			view = button.dataset.view;
+			cal.classList.toggle('monthly', view === 'month');
+			cal.querySelectorAll<HTMLElement>('[data-view]').forEach((el) => el.setAttribute('aria-pressed', String(el === button)));
+			board();
+		} else if (by) {
+			const day = view === 'week' ? shift(weekOf(picked), by * 7) : month(picked, by);
+			go(day < now.day ? now.day : day);
+		}
+	});
+	new ResizeObserver(() => { if (view === 'month') board(); }).observe($('.mo'));
+	today.addEventListener('click', () => go(now.day));
+	zone.addEventListener('click', () => { tz = tz === HOME ? local : HOME; build(); go(picked, true); });
+	// The handle can be tapped or pulled
+	function open(on: boolean) {
+		grip.setAttribute('aria-expanded', String(on));
+		grip.setAttribute('aria-label', on ? 'Show just the days' : 'Show the whole month');
+		deck.classList.remove('drag');
+		deck.style.setProperty('--open', on ? '1' : '0');
+		mark(true);
+	}
+	side.addEventListener('change', () => { if (side.matches) deck.style.removeProperty('--open'); mark(true); });
+	let pull: { y: number; from: number; at: number; moved: boolean } | undefined, dragged = false;
+	grip.addEventListener('pointerdown', (e) => {
+		const from = wide() ? 1 : 0;
+		pull = { y: e.clientY, from, at: from, moved: false };
+		dragged = false;
+		grip.setPointerCapture(e.pointerId);
+	});
+	grip.addEventListener('pointermove', (e) => {
+		if (!pull) return;
+		const by = e.clientY - pull.y;
+		if (Math.abs(by) > 5) pull.moved = true;
+		if (!pull.moved) return;
+		pull.at = clamp(pull.from + by / 180);
+		deck.classList.add('drag');
+		deck.style.setProperty('--open', String(pull.at));
+	});
+	const release = () => {
+		if (pull?.moved) { dragged = true; open(pull.from ? pull.at > 0.75 : pull.at > 0.25); }
+		pull = undefined;
+	};
+	grip.addEventListener('pointerup', release);
+	grip.addEventListener('pointercancel', release);
+	grip.addEventListener('click', () => { if (!dragged) open(!wide()); dragged = false; });
+
+	async function refresh() {
+		try {
+			const res = await fetch('/cal/events.json');
+			if (!res.ok) throw new Error(String(res.status));
+			({ events, partial } = await res.json());
+			failed = false;
+			loaded = Date.now();
+		} catch {
+			failed = !events;
+		}
+		note.hidden = !failed && !partial;
+		if (failed) {
+			const again = make('button', '', 'Try again');
+			again.type = 'button';
+			again.addEventListener('click', refresh);
+			note.replaceChildren('The calendar didn’t load. ', again);
+		} else note.textContent = 'One of the calendars didn’t load, so Andrew may be busier than this shows.';
+		const top = list.scrollTop;
+		build();
+		list.scrollTop = top;
+	}
+	build();
+	refresh();
+	setInterval(() => {
+		if (document.hidden) return;
+		if (Date.now() - loaded > 300_000) return void refresh();
+		const top = list.scrollTop, { day, min } = locate(Date.now());
+		if (day !== now.day) build();
+		else if (min !== now.min) { now = { day, min }; fill(); board(); }
+		list.scrollTop = top;
+	}, 15_000);
+	document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - loaded > 300_000) refresh(); });
+</script>

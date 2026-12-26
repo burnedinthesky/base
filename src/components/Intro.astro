@@ -1,0 +1,242 @@
+---
+// "Andrew", six times over: the letter, the symbol it turns into, and the emoji it lets out.
+// Each emoji lands on the matching [data-emoji] in the bio.
+// `turn` is how the letter becomes its symbol, `pop` is how the emoji then takes the symbol's place.
+const letters = [
+	{ letter: 'A', symbol: 'A', rotate: 180, color: '#ff5a36', emoji: '☕', turn: 'spin', pop: 'up' }, // for all
+	{ letter: 'n', symbol: 'U', rotate: 180, color: '#7c5cff', emoji: '💡', turn: 'spin', pop: 'grow' }, // intersection
+	{ letter: 'd', symbol: '∇', rotate: 0, color: '#1479d6', emoji: '🥃', turn: 'down', pop: 'side' }, // gradient
+	{ letter: 'r', symbol: '?', rotate: 0, color: '#ffab1f', emoji: '🤖', turn: 'up', pop: 'up' },
+	{ letter: 'e', symbol: 'E', rotate: 180, color: '#0e9f6e', emoji: '🎤', turn: 'mirror', pop: 'grow' }, // there exists
+	{ letter: 'w', symbol: 'M', rotate: -90, color: '#f0478b', emoji: '👋', turn: 'spin', pop: 'side' }, // sum
+];
+// Emoji that only pass through
+const extras = ['✨', '🎲', '🫘', '🪐', '📚', '🧠', '🔭', '♟️', '🧊', '🌌', '📄', '🐦'];
+---
+
+<div id="intro" aria-hidden="true">
+	{extras.map((emoji) => <span class="v emoji extra">{emoji}</span>)}
+	{letters.map(({ letter, symbol, rotate, color, emoji, turn, pop }) => (
+		<div class="slot" data-turn={turn} data-pop={pop}>
+			<span class="v"><span>{letter}</span></span>
+			<span class="v" style={`color:${color}`}><span><span style={`rotate:${rotate}deg`}>{symbol === '∇' ? <svg viewBox="0 0 70 72" width="0.7em" height="0.72em"><path d="M9 9h52L35 60z" fill="none" stroke="currentColor" stroke-width="14" stroke-linejoin="round" /></svg> : symbol}</span></span></span>
+			<span class="v emoji"><span>{emoji}</span></span>
+			<span class="v"><span>{letter}</span></span>
+		</div>
+	))}
+</div>
+
+<style is:global>
+	#intro { display: none; position: fixed; inset: 0; z-index: 20; pointer-events: none; overflow: hidden; font-size: clamp(52px, 15vw, 200px); font-weight: 600; line-height: 1; letter-spacing: -0.05em; white-space: nowrap; }
+	html.intro #intro { display: block; }
+	#intro .v { position: absolute; left: 0; top: 0; padding: 0.1em; opacity: 0; will-change: transform, opacity; }
+	#intro .v span { display: inline-block; vertical-align: top; }
+	#intro .v.mask { overflow: hidden; }
+	#intro .slot .v:last-child { z-index: 1; }
+	#intro .emoji { font-size: 0.78em; letter-spacing: 0; }
+
+	/* Everything else waits below the fold, then rises into place as the name lifts away */
+	html.intro { overflow: hidden; scrollbar-gutter: stable; }
+	html.intro .hero :is(h1, .bio, .links) { opacity: 0; }
+	html.intro .hero :is(.name, [data-emoji]):not(.landed) { visibility: hidden; }
+	html.intro .tile { translate: 0 100vh; }
+	html.intro-out .hero :is(h1, .bio, .links) { opacity: 1; transition: opacity 0.4s 0.15s; }
+	html.intro-out .tile { translate: 0 0; transition: translate 0.95s calc(0.14s + var(--n, 0) * 30ms) var(--settle); }
+</style>
+
+<script>
+	// The whole intro is worked out up front as a function of time, then handed to the browser as plain
+	// transform and opacity keyframes, so a busy page load can't make it stutter.
+	type Pose = { x: number; y: number; sx?: number; sy?: number; r?: number; o?: number; ix?: number; iy?: number };
+
+	const root = document.documentElement;
+	const stage = document.getElementById('intro')!;
+	const slots = [...stage.querySelectorAll<HTMLElement>('.slot')];
+	const extras = [...stage.querySelectorAll<HTMLElement>('.extra')];
+
+	// Seconds. Each slot in name order; the order they go in is shuffled so it never reads as a wipe
+	const SYMBOL = [0.34, 0.56, 0.64, 0.42, 0.72, 0.49];
+	const EMOJI = [0.76, 0.94, 1.1, 0.85, 1.18, 1.02];
+	const LEAP = 1.52, HOME = 2.02;
+	// When, from which slot, how far sideways (of the width) and up (of the height), how big
+	const toss: [number, number, number, number, number][] = [
+		[0.78, 0, -0.2, 0.24, 0.42], [0.88, 3, 0.16, 0.3, 0.44], [0.98, 1, -0.3, 0.27, 0.38], [1.06, 5, 0.22, 0.26, 0.5], [1.2, 4, 0.34, 0.33, 0.42],
+		[LEAP, 2, 0.12, 0.47, 0.56], [LEAP + 0.02, 0, -0.17, 0.2, 0.5], [LEAP + 0.03, 3, 0.15, 0.42, 0.5], [LEAP + 0.05, 1, -0.08, 0.44, 0.54],
+		[LEAP + 0.06, 4, 0.3, 0.42, 0.54], [LEAP + 0.08, 5, 0.2, 0.14, 0.48], [LEAP + 0.1, 2, -0.12, 0.14, 0.44],
+	];
+
+	const clamp = (v: number) => Math.min(1, Math.max(0, v));
+	const smooth = (v: number) => { v = clamp(v); return v * v * (3 - 2 * v); };
+	const mix = (a: number, b: number, k: number) => a + (b - a) * k;
+	// A spring let go at t = 0, on its way from 0 to 1
+	const spring = (t: number, hz = 2.7, damp = 0.56) => {
+		if (t <= 0) return 0;
+		const w = hz * 2 * Math.PI, d = damp * w, f = w * Math.sqrt(1 - damp * damp);
+		return 1 - Math.exp(-d * t) * (Math.cos(f * t) + (d / f) * Math.sin(f * t));
+	};
+	const wobble = (t: number) => (t <= 0 ? 0 : Math.exp(-6 * t) * Math.sin(17 * t));
+	const home = (q: number) => smooth(1 - (1 - clamp(q)) ** 1.7);
+
+	let run = 0;
+	let playing: Animation[] = [];
+
+	function finish() {
+		run++;
+		playing.forEach((a) => a.cancel());
+		playing = [];
+		root.classList.remove('intro', 'intro-out');
+		document.querySelectorAll('.landed').forEach((el) => el.classList.remove('landed'));
+	}
+
+	async function play() {
+		const id = ++run;
+		await Promise.race([document.fonts.load('600 100px "Geist Variable"'), new Promise((ok) => setTimeout(ok, 700))]);
+		if (id !== run) return;
+
+		const W = stage.clientWidth, H = stage.clientHeight, cy = H * 0.47;
+		const em = parseFloat(getComputedStyle(stage).fontSize), emojiSize = em * 0.78;
+		const glyphs = slots.map((slot) => [...slot.children] as HTMLElement[]);
+		const size = new Map([...glyphs.flat(), ...extras].map((el) => { const box = el.getBoundingClientRect(); return [el, [box.width, box.height]]; }));
+		const wide = glyphs.map((set) => set.map((el) => size.get(el)![0] - (el.classList.contains('emoji') ? emojiSize : em) * 0.2));
+		const back = (i: number) => LEAP + 0.03 + i * 0.025;
+
+		// Every slot's width is a spring, so whatever changes shoves its neighbours along
+		const width = (i: number, t: number) => {
+			const w = wide[i];
+			return w[0] + (w[1] - w[0]) * spring(t - SYMBOL[i]) + (w[2] - w[1]) * spring(t - EMOJI[i]) + (w[3] - w[2]) * spring(t - back(i), 2.7, 0.7);
+		};
+		const middle = (i: number, t: number) => {
+			let left = 0, all = 0;
+			slots.forEach((_, n) => { const w = width(n, t); all += w; if (n < i) left += w; else if (n === i) left += w / 2; });
+			return W / 2 - all / 2 + left;
+		};
+
+		const epoch = document.timeline.currentTime as number;
+		const bake = (el: HTMLElement, from: number, to: number, pose: (t: number) => Pose, fill: FillMode = 'none') => {
+			const [w, h] = size.get(el)!, outer: Keyframe[] = [], inner: Keyframe[] = [];
+			const steps = Math.ceil((to - from) * 60);
+			for (let n = 0; n <= steps; n++) {
+				const { x, y, sx = 1, sy = 1, r = 0, o = 1, ix = 0, iy = 0 } = pose(mix(from, to, n / steps));
+				outer.push({ transform: `translate(${(x - w / 2).toFixed(2)}px, ${(y - h / 2).toFixed(2)}px) rotate(${r.toFixed(2)}deg) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`, opacity: o });
+				inner.push({ transform: `translate(${(ix * 100).toFixed(2)}%, ${(iy * 100).toFixed(2)}%)` });
+			}
+			const timing = { duration: (to - from) * 1000, delay: from * 1000, fill };
+			const made = [el.animate(outer, timing)];
+			if (el.classList.contains('mask')) made.push(el.firstElementChild!.animate(inner, timing));
+			for (const a of made) a.startTime = epoch;
+			playing.push(...made);
+			return made;
+		};
+
+		// How a glyph looks partway through a move, arriving or leaving
+		const moves: Record<string, (p: number, arriving: boolean) => Partial<Pose>> = {
+			spin: (p, a) => ({ r: (a ? p - 1 : p) * 180, sx: 1 - 0.3 * Math.sin(Math.PI * clamp(p)), sy: 1 - 0.3 * Math.sin(Math.PI * clamp(p)), o: a ? smooth((p - 0.34) / 0.14) : 1 - smooth((p - 0.42) / 0.14) }),
+			mirror: (p, a) => { const c = Math.cos(Math.PI * p) * (a ? -1 : 1); return { sx: Math.max(c, 0), o: c > 0 ? 1 : 0 }; },
+			up: (p, a) => ({ iy: (a ? 1 - p : -p) * 1.12 }),
+			down: (p, a) => ({ iy: (a ? p - 1 : p) * 1.12 }),
+			side: (p, a) => ({ ix: (a ? p - 1 : p) * 1.2 }),
+			grow: (p, a) => (a ? { sx: p ** 0.6, sy: p ** 0.6 * (1 + 0.5 * (p - 1)), y: (1 - p) * 0.45 * em, r: (1 - p) * -50, o: smooth(p * 4) } : { sx: 1 - clamp(p), sy: 1 - clamp(p), y: -0.3 * em * p, o: 1 - smooth((p - 0.5) * 2) }),
+		};
+		const arrive = (t: number) => spring(t, 2.6, 0.62);
+		const blend = (base: Pose, by: Partial<Pose>): Pose => ({ ...base, ...by, x: base.x, y: base.y + (by.y ?? 0), r: (base.r ?? 0) + (by.r ?? 0), sx: (base.sx ?? 1) * (by.sx ?? 1), sy: (base.sy ?? 1) * (by.sy ?? 1), o: (base.o ?? 1) * (by.o ?? 1) });
+		// Sitting in the row, leaning into any shove
+		const seat = (i: number, t: number): Pose => ({ x: middle(i, t), y: cy, r: Math.max(-9, Math.min(9, ((middle(i, t) - middle(i, t - 0.03)) / em) * 60)) });
+
+		// Where it all lands. Letters are matched one by one, so kerning in the greeting carries over
+		const name = document.querySelector<HTMLElement>('.hero .name')!;
+		const nameBox = name.getBoundingClientRect(), nameScale = parseFloat(getComputedStyle(name).fontSize) / em;
+		const range = document.createRange();
+		const spots = [...document.querySelectorAll<HTMLElement>('.hero [data-emoji]')];
+		const g = H * 4.2;
+		const landings: Promise<void>[] = [];
+
+		glyphs.forEach(([letter, symbol, emoji, again], i) => {
+			const { turn, pop } = slots[i].dataset as { turn: string; pop: string };
+			const masked = (move: string) => ['up', 'down', 'side'].includes(move);
+			letter.classList.toggle('mask', masked(turn));
+			symbol.classList.toggle('mask', masked(turn) || masked(pop));
+			emoji.classList.toggle('mask', masked(pop));
+			again.classList.add('mask');
+
+			bake(letter, 0, SYMBOL[i] + 0.4, (t) => {
+				const hello = 0.94 + 0.06 * smooth(t / 0.16), at = seat(i, t);
+				return blend({ ...at, x: mix(W / 2, at.x, hello), sx: hello, sy: hello, o: smooth(t / 0.12) }, moves[turn](arrive(t - SYMBOL[i]), false));
+			});
+			bake(symbol, SYMBOL[i], EMOJI[i] + 0.4, (t) => blend(blend(seat(i, t), moves[turn](arrive(t - SYMBOL[i]), true)), t > EMOJI[i] ? moves[pop](arrive(t - EMOJI[i]), false) : {}));
+
+			// The emoji crouches, leaps, hangs for a moment, then swoops to its word
+			const spot = spots.find((el) => el.dataset.emoji === emoji.textContent)!, box = spot.getBoundingClientRect();
+			const leap = LEAP + i * 0.018, off = HOME + spots.indexOf(spot) * 0.05, land = off + 0.6;
+			const start = middle(i, leap), side = (W * (0.12 + 0.152 * i) - start) / 0.6;
+			const rise = Math.sqrt(2 * g * Math.min(H, W * 1.6) * (i % 2 ? 0.2 : 0.33)), small = parseFloat(getComputedStyle(spot).fontSize) / emojiSize;
+			const [flight] = bake(emoji, EMOJI[i], land, (t) => {
+				const crouch = smooth((t - leap + 0.13) / 0.1) * (1 - smooth((t - leap) / 0.06));
+				const s = Math.max(0, t - leap), stretch = s ? 0.16 * Math.exp(-9 * s) * smooth(s / 0.05) : 0;
+				const squash = { sx: 1 + 0.12 * crouch - stretch, sy: 1 - 0.24 * crouch + stretch, y: 0.12 * crouch * em };
+				if (!s) return blend(blend(seat(i, t), moves[pop](arrive(t - EMOJI[i]), true)), { ...squash, r: 16 * wobble(t - EMOJI[i] - 0.12) });
+				const k = home((t - off) / (land - off)), shrink = small ** k;
+				return {
+					x: mix(start + side * s, box.left + box.width / 2, k),
+					y: mix(cy - rise * s + (g * s * s) / 2, box.top + box.height / 2, k),
+					r: (i % 2 ? 1 : -1) * 34 * Math.sin(Math.min(1, s / 0.5) * 2) * (1 - k),
+					sx: squash.sx * shrink, sy: squash.sy * shrink,
+				};
+			}, 'forwards');
+			landings.push(flight.finished.then(() => {
+				if (id !== run) return;
+				spot.classList.add('landed');
+				flight.cancel();
+				playing.push(spot.animate([{ transform: 'scale(1.3, 0.75)', easing: 'ease-out' }, { transform: 'translateY(-0.22em) scale(0.92, 1.14)', offset: 0.35, easing: 'ease-in-out' }, { transform: 'scale(1.06, 0.95)', offset: 0.7 }, { transform: 'none' }], { duration: 380 }));
+			}));
+
+			// The letter rolls back up underneath, and the row flies off to the greeting
+			range.setStart(name.firstChild!, i);
+			range.setEnd(name.firstChild!, i + 1);
+			const toX = range.getBoundingClientRect().left + (wide[i][3] * nameScale) / 2;
+			bake(again, back(i), HOME + 0.66, (t) => {
+				const at = seat(i, t), k = home((t - HOME - i * 0.012) / 0.6), s = mix(1, nameScale, k);
+				return { x: mix(at.x, toX, k), y: mix(cy, nameBox.top + nameBox.height / 2, k), r: at.r! * (1 - k), sx: s, sy: s, iy: (1 - arrive(t - back(i))) * 1.12 };
+			}, 'forwards');
+		});
+
+		const letters = playing.filter((a) => glyphs.some((set) => set[3].contains((a.effect as KeyframeEffect).target)));
+		landings.push(letters[0].finished.then(() => {
+			if (id !== run) return;
+			name.classList.add('landed');
+			letters.forEach((a) => a.cancel());
+		}));
+
+		extras.forEach((el, n) => {
+			const [from, i, across, up, scale] = toss[n], x = middle(i, from);
+			const lift = Math.sqrt(2 * g * up * Math.min(H, W * 1.6));
+			const until = (lift + Math.sqrt(lift * lift + 2 * g * (H - cy + em))) / g;
+			bake(el, from, from + until, (t) => {
+				const s = t - from, grow = scale * spring(s, 2.4, 0.6);
+				return { x: x + across * Math.max(W, 560) * s * 1.3, y: cy - lift * s + (g * s * s) / 2, sx: grow, sy: grow, r: across * 520 * s };
+			});
+		});
+
+		setTimeout(() => { if (id === run) root.classList.add('intro-out'); }, HOME * 1000 - ((document.timeline.currentTime as number) - epoch));
+		await Promise.all(landings).catch(() => {});
+		await new Promise((ok) => setTimeout(ok, 700));
+		if (id === run) finish();
+	}
+
+	const skip = () => { if (root.classList.contains('intro')) finish(); };
+	for (const type of ['pointerdown', 'wheel', 'keydown', 'touchmove'] as const) addEventListener(type, skip, { passive: true });
+	// Landing spots are measured once, so a new width ends it early
+	let across = innerWidth;
+	addEventListener('resize', () => { if (across !== innerWidth) skip(); across = innerWidth; });
+	document.getElementById('replay')?.addEventListener('click', () => {
+		finish();
+		scrollTo({ top: 0, behavior: 'instant' });
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		root.classList.add('intro');
+		play();
+	});
+
+	(window as unknown as { introStarted: boolean }).introStarted = true;
+	if (root.classList.contains('intro')) {
+		if (scrollY > 0) finish(); else play();
+	}
+</script>

@@ -1,0 +1,154 @@
+---
+import Tile from '../Tile.astro';
+import log from '../../assets/home/datalab-log.webp';
+import logBlank from '../../assets/home/datalab-log-blank.webp';
+import physics from '../../assets/home/datalab-physics.webp';
+import physicsBlank from '../../assets/home/datalab-physics-blank.webp';
+import order from '../../assets/home/datalab-order.webp';
+import orderBlank from '../../assets/home/datalab-order-blank.webp';
+
+// Datalab's own colours per block type: [stroke, label]
+const kinds = {
+	H1: ['#d02b31', '#872a2b'],
+	TEXT: ['#de9300', '#8e621d'],
+	TBL: ['#001dbe', '#00227f'],
+	FIG: ['#001dbe', '#00227f'],
+	IMG: ['#001dbe', '#00227f'],
+	EQN: ['#33903c', '#286032'],
+	LIST: ['#33903c', '#286032'],
+} as const;
+type Box = [x: number, y: number, w: number, h: number];
+type Block = [kind: keyof typeof kinds, scan: Box, slot: Box];
+
+// Boxes are in units of 1/320 of the tile's width: `scan` from the page's corner, `slot` from the tile's.
+const docs: { ink: string; blank: string; format: string; blocks: Block[] }[] = [
+	{
+		ink: log.src, blank: logBlank.src, format: 'Markdown',
+		blocks: [
+			['H1', [15, 10, 114, 38], [24, 86, 126, 25]],
+			['TEXT', [15, 56, 182, 41], [24, 113, 196, 38]],
+			['TBL', [15, 108, 124, 96], [24, 160, 166, 104]],
+			['FIG', [147, 107, 77, 98], [204, 162, 86, 104]],
+		],
+	},
+	{
+		ink: physics.src, blank: physicsBlank.src, format: 'HTML',
+		blocks: [
+			['H1', [26, 12, 180, 28], [24, 86, 190, 24]],
+			['TEXT', [12, 47, 208, 50], [24, 111, 270, 52]],
+			['FIG', [14, 109, 76, 98], [24, 170, 82, 98]],
+			['EQN', [104, 130, 116, 56], [122, 178, 170, 82]],
+		],
+	},
+	{
+		ink: order.src, blank: orderBlank.src, format: 'JSON',
+		blocks: [
+			['H1', [12, 11, 208, 28], [24, 86, 264, 24]],
+			['TBL', [12, 46, 208, 76], [24, 111, 212, 60]],
+			['LIST', [14, 132, 104, 76], [24, 171, 140, 80]],
+			['IMG', [128, 126, 88, 88], [200, 170, 90, 92]],
+		],
+	},
+];
+const formats = docs.map((doc) => doc.format);
+---
+
+<Tile id="datalab" title="Datalab" sub="Teaching models to read documents" href="https://www.datalab.to" class="datalab">
+	<div class="stage" aria-hidden="true">
+		{docs.map(({ ink, blank, format, blocks }, d) => (
+			<div class="doc" style={`--ink:url(${ink});--blank:url(${blank})`}>
+				<div class="page"></div>
+				<div class="sheet"><div class="formats">{formats.map((name) => <span class:list={{ on: name === format }}>{name}</span>)}</div></div>
+				{blocks.map(([kind, scan, slot], b) => (
+					<div class="block" data-scan={scan.join()} data-slot={slot.join()} style={`--line:${kinds[kind][0]};--label:${kinds[kind][1]};--x:${slot[0]};--y:${slot[1]};--w:${slot[2]};--h:${slot[3]};--sx:${scan[0]};--sy:${scan[1]};--sw:${scan[2]};--sh:${scan[3]}`}>
+						<div class="clean">
+							{d === 0 && b === 0 && <pre class="big"><i>#</i> Tide log</pre>}
+							{d === 0 && b === 1 && <pre>{'Fog until ten. Boats in,\nkettle on.'}</pre>}
+							{d === 0 && b === 2 && <pre class="table" set:html={['Day | High | Low', '--- | ---: | --:', 'Mon |  3.9 | 0.6', 'Tue |  4.1 | 0.4', 'Wed |  4.4 | 0.2'].map((row) => `| ${row} |`.replace(/[|:-]+/g, '<i>$&</i>')).join('\n')} />}
+							{d === 0 && b === 3 && (
+								<svg viewBox="0 0 86 104">
+									<g class="beam" fill="#ffb038"><path d="M43 31 3 17v24z" /><path d="M43 31 83 17v24z" /></g>
+									<path d="M36 38h14l5 47H31z" fill="#fff" stroke="currentColor" stroke-linejoin="round" />
+									<path d="M35.2 47h15.5l1 9H34.2zM33.3 65h19.4l1 9H32.3z" fill="#d02b31" />
+									<path d="M37 24h12v14H37zM35 24l8-9 8 9zM33 38h20" fill="#fff" stroke="currentColor" stroke-linejoin="round" />
+									<g class="waves" fill="none" stroke="#002baf"><path d="M-20 85q5-6 10 0t10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0" /><path d="M-26 94q5-6 10 0t10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0 10 0" /></g>
+								</svg>
+							)}
+							{d === 1 && b === 0 && <pre class="mid"><i>&lt;h2&gt;</i>The Pendulum<i>&lt;/h2&gt;</i></pre>}
+							{d === 1 && b === 1 && <pre class="small"><i>&lt;p&gt;</i>{'The time of one small swing depends\nupon the length of the cord, and not\nupon the weight that it carries.'}<i>&lt;/p&gt;</i></pre>}
+							{d === 1 && b === 2 && (
+								<svg viewBox="0 0 82 98">
+									<path d="M12 80Q41 98 70 80" fill="none" stroke="#b4b7be" stroke-dasharray="2 4" />
+									<g class="swing"><path d="M41 9v68" stroke="currentColor" /><circle cx="41" cy="79" r="9" fill="#002baf" /></g>
+									<path d="M15 8h52" stroke="currentColor" stroke-width="3" />
+								</svg>
+							)}
+							{d === 1 && b === 3 && <pre class="maths"><i>&lt;math&gt;</i>{'\n  T = 2\\pi\n  \\sqrt{\\frac{l}{g}}\n'}<i>&lt;/math&gt;</i></pre>}
+							{d === 2 && b === 0 && <pre><i>{'{'} "form":</i> "Seed order", <i>"no":</i> 118,</pre>}
+							{d === 2 && b === 1 && <pre class="rows"><i>  "variety":</i> "Black Krim",{'\n'}<i>  "packets":</i> 12,{'\n'}<i>  "sow_in":</i> "April",</pre>}
+							{d === 2 && b === 2 && <pre class="rows"><i>  "paid":</i> true,{'\n'}<i>  "gift":</i> false,{'\n'}<i>  "post":</i> true{'\n'}<i>{'}'}</i></pre>}
+							{d === 2 && b === 3 && (
+								<svg viewBox="-45 -46 90 92">
+									<g class="stamp" fill="none" stroke="#002baf"><circle r="38" /><circle r="33.5" stroke-width=".9" /><path d="M-36-11h72M-36 11h72" /></g>
+									<g class="stamp" fill="#002baf" text-anchor="middle" font-weight="650"><text y="5.8" font-size="16">12 APR</text><text y="-17" font-size="9">SEEDS</text><text y="25" font-size="9">SENT</text></g>
+								</svg>
+							)}
+						</div>
+						<div class="scan"></div>
+						<div class="seam"></div>
+						<div class="box"><b>{b + 1}</b><span>{kind}</span></div>
+					</div>
+				))}
+			</div>
+		))}
+	</div>
+</Tile>
+
+<script>
+	import '../../scripts/datalab';
+</script>
+
+<style is:global>
+	.datalab { --mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace; container-type: inline-size; background: #e9ebf0; color: #0f1217; }
+	.datalab > header p { white-space: nowrap; }
+	.datalab h2 a::before { content: ''; display: inline-block; width: 15px; height: 16px; margin-right: 6px; vertical-align: -2px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18.86 20.22'%3E%3Cpath fill-rule='evenodd' d='M10.2121 6.22133H12.5688V10.8873L9.42658 13.3759V14.7701C9.42658 15.2025 9.78038 15.5533 10.2178 15.5533H18.8532V20.2193H14.1399L12.3061 17.7986C12.1691 17.6176 11.9636 17.4994 11.7367 17.4708C11.5098 17.4421 11.2811 17.5062 11.1026 17.6474L7.85548 20.2193H1.44101C1.05892 20.2193 0.691908 20.0688 0.42168 19.8013C0.151451 19.5337 0 19.171 0 18.7928V15.5533L7.06993 9.33199V3.11066H10.2121V6.22133ZM10.2121 3.11066V0H13.3543V3.11066H10.2121Z'/%3E%3C/svg%3E") center / contain no-repeat; }
+
+	/* --u is one drawing unit: the tile is always 320 of them wide */
+	.datalab .stage { --u: calc(100cqw / 320); position: absolute; inset: 0; pointer-events: none; }
+	.datalab .doc { position: absolute; inset: 0; }
+	.datalab .stage > .doc:not(:first-child) { visibility: hidden; }
+	.datalab .stage .doc > * { position: absolute; top: 0; left: 0; }
+	.datalab .page { visibility: hidden; width: calc(232 * var(--u)); height: calc(246 * var(--u)); background: var(--blank) 0 0 / 100% 100%; box-shadow: 0 1px 1px rgb(15 18 23 / 0.2), 0 16px 30px -10px rgb(15 18 23 / 0.45); }
+	.datalab .stage .sheet { top: calc(78 * var(--u)); left: calc(14 * var(--u)); width: calc(292 * var(--u)); height: calc(224 * var(--u)); background: #fff; box-shadow: 0 0 0 1px #ced1d6, 0 18px 34px -14px rgb(15 18 23 / 0.38); }
+	.datalab .formats { position: absolute; inset: auto 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(2 * var(--u)); padding: calc(4 * var(--u)); background: #0f1217; }
+	.datalab .formats span { padding: calc(2.5 * var(--u)) 0; background: rgb(249 250 253 / 0.08); color: rgb(249 250 253 / 0.6); font: 500 calc(10.5 * var(--u)) / 1.3 var(--mono); text-align: center; transition: background 0.35s, color 0.35s; }
+	.datalab .formats .on { background: #2563eb; color: #fff; }
+	.datalab .waiting .on { background: rgb(249 250 253 / 0.08); color: rgb(249 250 253 / 0.6); }
+
+	.datalab .block { width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u)); translate: calc(var(--x) * var(--u)) calc(var(--y) * var(--u)); }
+	.datalab .clean, .datalab .scan { position: absolute; inset: 0; overflow: hidden; }
+	.datalab .clean { background: #fff; }
+	.datalab .clean > * { position: absolute; top: 0; left: 0; width: calc(var(--w) * var(--u)); height: calc(var(--h) * var(--u)); }
+	.datalab .clean pre { margin: 0; padding: calc(3 * var(--u)) calc(4 * var(--u)); font: 500 calc(12 * var(--u)) / 1.36 var(--mono); }
+	.datalab .clean pre.big { padding-top: 0; font-size: calc(18 * var(--u)); font-weight: 650; }
+	.datalab .clean pre.mid { font-size: calc(12.5 * var(--u)); }
+	.datalab .clean pre.small { font-size: calc(11 * var(--u)); }
+	.datalab .clean pre.table { line-height: 1.62; }
+	.datalab .clean pre.maths { font-size: calc(13 * var(--u)); }
+	.datalab .clean pre.rows { padding-top: calc(1 * var(--u)); line-height: 1.55; }
+	.datalab .clean i { color: #002baf; font-style: normal; }
+	.datalab .clean svg { stroke-width: 1.7; stroke-linecap: round; }
+	.datalab .scan { visibility: hidden; background: var(--blank) calc(var(--sx) * -1 * var(--u)) calc(var(--sy) * -1 * var(--u)) / calc(232 * var(--u)) calc(246 * var(--u)); }
+	.datalab .scan::before { content: ''; position: absolute; inset: 0 auto auto 0; width: calc(var(--sw) * var(--u)); height: calc(var(--sh) * var(--u)); background: inherit; background-image: var(--ink); }
+	.datalab .seam { position: absolute; inset: calc(-4 * var(--u)) auto calc(-4 * var(--u)) 0; width: calc(2.5 * var(--u)); margin-left: calc(-1.25 * var(--u)); background: var(--line); opacity: 0; }
+	.datalab .box { position: absolute; inset: 0; border: calc(1.4 * var(--u)) solid var(--line); background: color-mix(in srgb, var(--line) 6%, transparent); opacity: 0; }
+	.datalab .box b, .datalab .box span { position: absolute; bottom: calc(100% - 5 * var(--u)); left: calc(-7 * var(--u)); height: calc(15 * var(--u)); font: 600 calc(10 * var(--u)) / calc(15 * var(--u)) var(--mono); text-align: center; }
+	.datalab .box b { width: calc(15 * var(--u)); background: var(--label); color: #f9fafd; }
+	.datalab .box span { margin-left: calc(15 * var(--u)); padding: 0 calc(4 * var(--u)); background: #f9fafd; color: var(--label); letter-spacing: 0.06em; box-shadow: 0 0 0 calc(0.75 * var(--u)) var(--line) inset; }
+
+	.datalab .beam { transform-origin: 43px 31px; transform: scaleX(calc(0.68 + 0.32 * var(--sway, 1))); opacity: 0.8; }
+	.datalab .waves path { transform: translateX(calc(var(--sway, 0) * 9px)); }
+	.datalab .waves path + path { transform: translateX(calc(var(--sway, 0) * -9px)); }
+	.datalab .swing { transform-origin: 41px 9px; transform: rotate(calc(var(--sway, 0.9) * -20deg)); }
+	.datalab .stamp { transform: rotate(-13deg); }
+</style>

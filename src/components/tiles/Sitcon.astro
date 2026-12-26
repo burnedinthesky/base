@@ -1,0 +1,83 @@
+---
+import { Image } from 'astro:assets';
+import Tile from '../Tile.astro';
+import photo from '../../assets/home/sitcon.jpg';
+---
+
+<Tile id="sitcon" title="SITCON 2025" sub="Agenda committee lead" href="https://sitcon.org/2025/staff/" photo>
+	<Image src={photo} alt="Andrew and the SITCON 2025 crew taking a group selfie in front of the conference banner" widths={[640, 840, 1088]} sizes="(max-width: 640px) 100vw, 420px" />
+	<canvas aria-hidden="true"></canvas>
+</Tile>
+
+<style is:global>
+	#sitcon canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.7s linear; pointer-events: none; }
+	#sitcon.deep canvas { opacity: 1; }
+	/* The photo holds still so the splats can take over without a jump */
+	#sitcon.loading > img, #sitcon.deep > img { scale: none; }
+</style>
+
+<script>
+	import { loop, reduced, smooth, clamp } from '../../scripts/motion';
+	import { spatial } from '../../scripts/spatial';
+	import splats from '../../assets/home/sitcon-splats.bin?url';
+
+	const tile = document.querySelector<HTMLElement>('#sitcon')!;
+	const canvas = tile.querySelector('canvas')!;
+	const saveData = (navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
+
+	// How far the viewer's head may move, in metres. Past this the edges of people start to fray.
+	const REACH_X = 0.045, REACH_Y = 0.028;
+
+	async function open() {
+		tile.classList.add('loading');
+		const draw = await spatial(canvas, splats);
+		const aim = { x: 0, y: 0, over: false };
+		const at = { x: 0, y: 0, push: 0 }, speed = { x: 0, y: 0, push: 0 };
+		let since = 0, density = Math.min(devicePixelRatio || 1, 2), slow = 0;
+
+		if (matchMedia('(hover: hover)').matches) {
+			tile.addEventListener('pointermove', (e) => {
+				const box = tile.getBoundingClientRect();
+				aim.x = clamp((e.clientX - box.left) / box.width * 2 - 1, -1, 1);
+				aim.y = clamp((e.clientY - box.top) / box.height * 2 - 1, -1, 1);
+				aim.over = true;
+			});
+			tile.addEventListener('pointerleave', () => { aim.over = false; });
+		}
+
+		// A soft spring, so the view leans in and settles rather than tracking the pointer rigidly
+		const ease = (key: 'x' | 'y' | 'push', to: number, dt: number) => {
+			speed[key] += ((to - at[key]) * 26 - speed[key] * 9.5) * dt;
+			at[key] += speed[key] * dt;
+		};
+
+		loop(tile, (dt) => {
+			since += dt;
+			// The first moments match the photo exactly, under the cross-fade; then depth opens up
+			const opened = smooth((since - 0.8) / 2.2);
+			const t = Math.max(0, since - 0.8);
+			ease('x', aim.over ? aim.x : Math.sin(t * 0.62) * 0.5, dt);
+			ease('y', aim.over ? aim.y : Math.sin(t * 0.41) * 0.4, dt);
+			ease('push', aim.over ? 1 : 0, dt);
+			const drawn = draw({
+				x: at.x * REACH_X * opened,
+				y: at.y * REACH_Y * opened,
+				z: (0.02 + at.push * 0.035) * opened,
+				zoom: 1 + (0.04 + at.push * 0.012) * opened,
+				shade: 0.2 * opened,
+			}, density);
+			tile.classList.toggle('deep', drawn);
+
+			slow = clamp(slow + (dt > 0.03 ? 1 : -1), 0, 60);
+			if (slow === 60 && density > 1) { density = 1; slow = 0; }
+		});
+	}
+
+	if (!reduced && !saveData) {
+		new IntersectionObserver(([entry], seen) => {
+			if (!entry.isIntersecting) return;
+			seen.disconnect();
+			open().catch(() => tile.classList.remove('loading'));
+		}, { rootMargin: '300px' }).observe(tile);
+	}
+</script>

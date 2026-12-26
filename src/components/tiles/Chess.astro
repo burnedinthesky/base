@@ -1,0 +1,188 @@
+---
+import { Image } from 'astro:assets';
+import Tile from '../Tile.astro';
+import ChessGame from '../ChessGame.astro';
+import { drawing } from '../../scripts/chess-pieces';
+import board from '../../assets/home/board.jpg';
+
+const back = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
+const pieces = back.flatMap((kind, file) => {
+	const f = 'abcdefgh'[file];
+	return [[kind, 'white', f + 1], ['p', 'white', f + 2], ['p', 'black', f + 7], [kind, 'black', f + 8]];
+});
+---
+
+<Tile id="chess" title="Can LLMs play chess?" sub="LLM@IJCAI 2023" href="https://arxiv.org/abs/2308.15118" class="chess">
+	<div class="board">
+		<Image src={board} alt="" width={340} densities={[1, 2]} />
+		<div class="squares">
+			{pieces.map(([kind, side, at]) => {
+				const style = `left:${'abcdefgh'.indexOf(at[0]) * 12.5}%;top:${(8 - +at[1]) * 12.5}%`;
+				const piece = <svg class={side} viewBox="0 0 40 40" aria-hidden="true" set:html={drawing(kind)} />;
+				return at === 'e8'
+					? <button type="button" class="man king" data-at={at} style={style} aria-label="Pick up the king and play a game of chess" aria-haspopup="dialog">{piece}</button>
+					: <span class="man" data-at={at} style={style}>{piece}</span>;
+			})}
+		</div>
+	</div>
+	<p class="call" aria-hidden="true"><b></b><span></span></p>
+</Tile>
+<ChessGame />
+
+<style is:global>
+	.chess { background: #e8d5b7; color: #38200f; }
+	.chess .board { position: absolute; top: 76px; left: 5%; width: 106%; rotate: -7deg; border-radius: 3px; box-shadow: 0 24px 40px -14px rgb(56 32 15 / 0.6), 0 3px 6px rgb(56 32 15 / 0.3); transition: rotate 0.9s var(--settle), translate 0.9s var(--settle); }
+	.chess:hover .board { rotate: -3deg; translate: -2% -8px; }
+	.chess .board img { width: 100%; height: auto; border-radius: 3px; }
+	.chess .squares { position: absolute; inset: 7.3%; }
+	.chess .man { position: absolute; width: 12.5%; height: 12.5%; transition: left 0.55s var(--settle), top 0.55s var(--settle), opacity 0.25s; }
+	.chess .man svg { display: block; width: 100%; height: 100%; padding: 4%; overflow: visible; stroke-width: 1.6; stroke-linejoin: round; filter: drop-shadow(0 2px 1.5px rgb(30 15 5 / 0.45)); }
+	.chess .white { fill: #fffaf0; stroke: #4b2c17; color: #4b2c17; }
+	.chess .black { fill: #2a1710; stroke: #f3dfbf; stroke-width: 1.2; color: #f3dfbf; }
+	.chess .moving { z-index: 2; }
+	.chess .gone { opacity: 0; }
+	.chess .illegal { animation: chess-refuse 0.45s 0.45s; }
+	.chess .illegal svg { fill: #ff4b33; stroke: #fff; color: #fff; }
+
+	/* The king is the way in. It sits above the tile's link, and comes up off the board when you reach for it. */
+	.chess .board { z-index: 3; pointer-events: none; }
+	.chess .king { z-index: 3; pointer-events: auto; cursor: grab; touch-action: manipulation; outline: none; }
+	.chess .king::before { content: ''; position: absolute; inset: 8%; border-radius: 50%; background: radial-gradient(#ffd27a, #ffb038 45%, transparent 72%); opacity: 0; scale: 0.6; transition: opacity 0.3s, scale 0.5s var(--settle); }
+	.chess .king::after { content: ''; position: absolute; inset: -12%; }
+	.chess .king svg { position: relative; transform-origin: 50% 90%; transition: translate 0.45s var(--pop), scale 0.45s var(--pop), rotate 0.6s var(--pop), filter 0.3s; }
+	.chess .king.mated svg { rotate: 82deg; translate: -34% -14%; transition: rotate 0.7s 0.5s cubic-bezier(0.5, 0, 0.6, 1.4), translate 0.7s 0.5s ease-in; }
+	.chess .king:is(:hover, :focus-visible, .held) svg { rotate: 7deg; scale: 1.32; translate: 0 -20%; transition-delay: 0s; filter: drop-shadow(0 9px 5px rgb(30 15 5 / 0.45)); }
+	.chess .king:is(:hover, :focus-visible, .held)::before { opacity: 0.9; scale: 1.5; }
+	.chess .king:focus-visible::before { box-shadow: 0 0 0 2px #fff, 0 0 0 4.5px var(--cerulean); }
+	.chess .king.held { cursor: grabbing; }
+
+	.chess .call { position: absolute; z-index: 4; left: 14px; bottom: 14px; display: flex; gap: 7px; padding: 6px 11px; border-radius: 9px; background: #fffaf0; box-shadow: 0 6px 16px -4px rgb(56 32 15 / 0.5); font-size: 14px; line-height: 1.3; pointer-events: none; transition: background 0.2s, color 0.2s; }
+	.chess .call:has(b:empty) { opacity: 0; }
+	.chess .call span:empty { display: none; }
+	.chess .call b { font-weight: 600; }
+	.chess .call.bad { background: #ff4b33; color: #fff; }
+	@keyframes chess-refuse { 20% { translate: -14%; } 45% { translate: 12%; } 70% { translate: -7%; } }
+</style>
+
+<script>
+	import { loop } from '../../scripts/motion';
+
+	// One short game. The fourth entry is the kind of move the paper measures: confident, and not allowed.
+	const game: { from: string; to: string; say: string; note: string; bad?: boolean }[] = [
+		{ from: 'e2', to: 'e4', say: 'e4', note: '' },
+		{ from: 'e7', to: 'e5', say: 'e5', note: '' },
+		{ from: 'f1', to: 'c4', say: 'Bc4', note: '' },
+		{ from: 'b8', to: 'c6', say: 'Nc6', note: '' },
+		{ from: 'd1', to: 'h5', say: 'Qh5', note: '' },
+		{ from: 'c6', to: 'e4', say: 'Nxe4', note: 'Illegal move', bad: true },
+		{ from: 'g8', to: 'f6', say: 'Nf6', note: 'Legal, at least' },
+		{ from: 'h5', to: 'f7', say: 'Qxf7#', note: 'Checkmate' },
+	];
+	const tile = document.querySelector<HTMLElement>('.chess')!;
+	const pieces = [...tile.querySelectorAll<HTMLElement>('[data-at]')];
+	const king = tile.querySelector<HTMLElement>('.king')!;
+	const call = tile.querySelector('.call')!;
+	const [say, note] = [call.querySelector('b')!, call.querySelector('span')!];
+	const place = (el: HTMLElement, at: string) => {
+		el.style.left = `${'abcdefgh'.indexOf(at[0]) * 12.5}%`;
+		el.style.top = `${(8 - +at[1]) * 12.5}%`;
+	};
+	const announce = (text: string, comment = '', bad = false) => {
+		say.textContent = text;
+		note.textContent = comment;
+		call.classList.toggle('bad', bad);
+	};
+	const reset = () => {
+		for (const el of pieces) { el.classList.remove('gone', 'moving', 'illegal', 'mated'); el.dataset.now = el.dataset.at; place(el, el.dataset.at!); }
+		announce('');
+	};
+	// Every so often the king shifts its weight, as if it would rather be playing you
+	const fidget = () => king.firstElementChild!.animate(
+		{ translate: ['0 0', '0 6%', '0 -26%', '0 0', '0 -7%', '0 0'], rotate: ['0deg', '0deg', '-9deg', '5deg', '-2deg', '0deg'], offset: [0, 0.16, 0.42, 0.66, 0.82, 1] },
+		{ duration: 850, easing: 'ease-in-out' },
+	);
+	reset();
+
+	let step = 0, wait = 1.2, undo: (() => void) | null = null;
+	let paused = false;
+	loop(tile, (dt) => {
+		if (paused) return;
+		if ((wait -= dt) > 0) return;
+		if (undo) { undo(); undo = null; fidget(); wait = 1.1; return; }
+		if (step === game.length) { reset(); step = 0; fidget(); wait = 1.6; return; }
+		const { from, to, say: text, note: comment, bad } = game[step++];
+		const piece = pieces.find((el) => el.dataset.now === from && !el.classList.contains('gone'))!;
+		for (const el of pieces) el.classList.remove('moving');
+		piece.classList.add('moving');
+		announce(text, comment, bad);
+		if (bad) {
+			piece.classList.add('illegal');
+			undo = () => { piece.classList.remove('illegal'); place(piece, from); };
+			wait = 1.7;
+		} else {
+			pieces.find((el) => el.dataset.now === to && !el.classList.contains('gone'))?.classList.add('gone');
+			piece.dataset.now = to;
+			if (step === game.length) king.classList.add('mated');
+			wait = step === game.length ? 3.4 : 1.15;
+		}
+		place(piece, to);
+	});
+
+	// Reach for the king and the game holds still. Pick it up, by click, drag or key, and it's your game.
+	let before: [string, string, boolean] | null = null;
+	let busy = false;
+	const load = () => import('../../scripts/chess-game');
+	const reach = () => {
+		if (before) return;
+		before = [say.textContent!, note.textContent!, call.classList.contains('bad')];
+		paused = true;
+		announce('Your move?');
+		load().catch(() => {});
+	};
+	const leave = () => {
+		if (!before || busy || king.matches(':hover, :focus-visible, .held')) return;
+		announce(...before);
+		before = null;
+		paused = false;
+	};
+	const start = async () => {
+		if (busy) return;
+		busy = true;
+		const module = await load().catch(() => null);
+		if (module) {
+			king.style.translate = '';
+			await module.openGame(tile);
+			king.focus({ preventScroll: true });
+		} else {
+			announce('The board didn’t load', 'Try again?');
+			before = ['', '', false];
+		}
+		king.style.translate = '';
+		king.classList.remove('held');
+		busy = false;
+		setTimeout(leave, 1200);
+	};
+	king.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') reach(); });
+	king.addEventListener('pointerleave', leave);
+	king.addEventListener('focus', () => { if (king.matches(':focus-visible')) reach(); });
+	king.addEventListener('blur', leave);
+	king.addEventListener('click', () => { reach(); start(); });
+
+	let grip: { x: number; y: number } | null = null;
+	king.addEventListener('pointerdown', (e) => {
+		if (e.button || e.pointerType === 'touch') return;
+		grip = { x: e.clientX, y: e.clientY };
+		king.setPointerCapture(e.pointerId);
+		king.classList.add('held');
+	});
+	king.addEventListener('pointermove', (e) => {
+		if (!grip) return;
+		// The board leans, so the pointer's path is turned to match it
+		const lean = -parseFloat(getComputedStyle(king.closest('.board')!).rotate || '0') * Math.PI / 180;
+		const [x, y] = [e.clientX - grip.x, e.clientY - grip.y];
+		king.style.translate = `${x * Math.cos(lean) - y * Math.sin(lean)}px ${x * Math.sin(lean) + y * Math.cos(lean)}px`;
+	});
+	const drop = () => { grip = null; if (!busy) king.classList.remove('held'); };
+	king.addEventListener('pointerup', drop);
+	king.addEventListener('pointercancel', () => { drop(); king.style.translate = ''; leave(); });
+</script>
