@@ -9,16 +9,17 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "astro": "astro"
+    "astro": "astro",
+    "deploy": "astro build && wrangler deploy"
   },
   "dependencies": {
-    "@astrojs/cloudflare": "^15.0.0",
+    "@astrojs/cloudflare": "^14.4.11",
     "@fontsource-variable/geist": "^5.3.1",
     "astro": "^7.5.2",
     "chess.js": "^1.4.0",
     "ical.js": "^2.2.1"
   },
   "devDependencies": {
-    "cf": "^1.4.0"
+    "wrangler": "^4.177.0"
   }
 }

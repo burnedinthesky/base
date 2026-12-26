@@ -1,0 +1,9 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "base",
+	"main": "@astrojs/cloudflare/entrypoints/server",
+	"compatibility_date": "2026-12-17",
+	"assets": { "directory": "./dist", "binding": "ASSETS" },
+	"routes": [{ "pattern": "kuo.is", "custom_domain": true }],
+	"observability": { "enabled": true }
+}
